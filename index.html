@@ -1,0 +1,2074 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>MasAi 轻松手 - 面诊实战SOP (Pro)</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="format-detection" content="telephone=no">
+ 
+    <!-- 
+        【关于 COOP/COEP 跨域隔离的说明】
+        如果您后续接入 FunASR/Sherpa-ncnn 等 WASM 离线语音模型，需要开启 COOP/COEP。
+        方法：
+        1. 下载 coi-serviceworker.js 文件放到您的服务器根目录。
+        2. 取消下面这行代码的注释，并将 src 改为您的本地路径（如 src="./coi-serviceworker.js"）。
+        3. 目前为了防止 CDN 跨域报错，已暂时移除该引用，不影响当前 Web Speech API 功能。
+    -->
+    <!-- <script src="./coi-serviceworker.js"></script> -->
+
+    <!-- CDN Libraries -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/diff_match_patch/20121119/diff_match_patch.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Transformers.js for Semantic Similarity -->
+    <script type="module">
+        import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.16.0';
+        // 允许加载远程模型
+        env.allowLocalModels = false;
+        // 挂载到 window 以便 Vue 使用
+        window.pipeline = pipeline;
+    </script>
+ 
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+ 
+    <!-- Tailwind Config -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['"Noto Sans SC"', 'Inter', 'system-ui', 'sans-serif'], mono: ['ui-monospace', 'monospace'] },
+                    colors: { masai: { primary: '#4f46e5', secondary: '#7c3aed', accent: '#e11d48', success: '#059669', lightBase: '#f8fafc', darkBase: '#0f172a' } },
+                    animation: { 'aurora': 'aurora 40s linear infinite', 'success-pop': 'pop 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards', 'ripple': 'ripple 1.5s linear infinite', 'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite' },
+                    keyframes: {
+                        aurora: { '0%, 100%': { backgroundPosition: '0% 50%' }, '50%': { backgroundPosition: '100% 50%' } },
+                        pop: { '0%': { transform: 'scale(0.95)', opacity: '0' }, '100%': { transform: 'scale(1)', opacity: '1' } },
+                        ripple: { '0%': { transform: 'scale(1)', opacity: '0.5' }, '100%': { transform: 'scale(1.6)', opacity: '0' } }
+                    }
+                }
+            }
+        }
+    </script>
+ 
+    <style>
+        body { font-family: 'Noto Sans SC', sans-serif; overflow-x: hidden; -webkit-tap-highlight-color: transparent; transition: background-color 0.3s ease; user-select: none; }
+        .aurora-bg-light { position: fixed; inset: 0; z-index: -1; background: radial-gradient(at 0% 0%, hsla(243, 75%, 98%, 1) 0, transparent 50%), radial-gradient(at 100% 0%, hsla(281, 72%, 98%, 1) 0, transparent 50%), radial-gradient(at 50% 100%, hsla(210, 86%, 98%, 1) 0, transparent 50%); background-color: #f1f5f9; background-size: 180% 180%; animation: aurora 40s ease infinite alternate; }
+        .glass-panel { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); transition: all 0.3s ease; }
+        .light .glass-panel { background: rgba(255, 255, 255, 0.85); border: 1px solid rgba(255, 255, 255, 0.9); box-shadow: 0 2px 4px -1px rgba(0,0,0,0.05); }
+        .bottom-sheet { backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 -4px 30px rgba(0,0,0,0.15); }
+        .light .bottom-sheet { background: rgba(255, 255, 255, 0.98); border-top: 1px solid #e2e8f0; }
+        .blur-active { filter: blur(8px); user-select: none; }
+        .blur-transition { transition: filter 0.3s ease; }
+        .principle-text { color: #d946ef; font-weight: 700; }
+        .system-alert-banner { position: fixed; top: 0; left: 0; width: 100%; z-index: 100; padding: 12px; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; animation: slideDown 0.3s ease-out; }
+        .alert-error { background-color: #ef4444; color: white; }
+        .alert-warning { background-color: #f59e0b; color: white; }
+        .wechat-guide-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 9999; display: flex; flex-direction: column; align-items: flex-end; padding: 20px; color: white; }
+        .arrow-up-right { width: 60px; margin-right: 20px; margin-bottom: 10px; animation: float 1.5s ease-in-out infinite; }
+        .no-touch-action { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+        @keyframes slideDown { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+        @keyframes float { 0%, 100% { transform: translateY(0) rotate(20deg); } 50% { transform: translateY(-10px) rotate(20deg); } }
+          
+        .custom-select {
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+            background-position: right 0.2rem center;
+            background-repeat: no-repeat;
+            background-size: 1.25em 1.25em;
+            padding-right: 1.5rem;
+        }
+
+        /* 考核结果对比样式 */
+        .diff-equal { color: #16a34a; } /* 绿色 - 读对 */
+        .diff-del { color: #ef4444; text-decoration: line-through; opacity: 0.6; font-size: 0.9em; } /* 红色删除线 - 漏读/错读 */
+        .diff-ins { background-color: #fef08a; color: #854d0e; border-radius: 2px; padding: 0 1px; } /* 黄色背景 - 多读 */
+        
+        /* 适配底部安全区 */
+        .pb-safe { padding-bottom: env(safe-area-inset-bottom, 20px); }
+
+        /* 状态指示灯 */
+        .status-dot { width: 6px; height: 6px; border-radius: 50%; }
+        .status-dot.loading { background-color: #fbbf24; animation: pulse 1s infinite; }
+        .status-dot.ready { background-color: #22c55e; }
+        .status-dot.error { background-color: #ef4444; }
+
+        /* 新增节点类型样式 */
+        .node-type-action { @apply bg-gray-50 border-l-4 border-gray-400 text-gray-600 text-sm italic; }
+        .node-type-analysis { @apply bg-blue-50 border border-blue-100 text-blue-800 text-xs rounded-md mt-2 p-2; }
+        .node-type-branch { @apply bg-yellow-50 border-l-4 border-yellow-400 text-yellow-800 font-bold text-sm my-2 p-2; }
+    </style>
+</head>
+<body class="light">
+ 
+<div id="app" class="h-full min-h-screen relative flex flex-col transition-colors duration-300">
+    <div class="aurora-bg-light transition-opacity duration-500"></div>
+ 
+    <!-- Global Alert -->
+    <div v-if="hasSystemErrors" class="system-alert-banner" :class="activeSystemError.type === 'error' ? 'alert-error' : 'alert-warning'">
+        <i class="fa-solid" :class="activeSystemError.icon"></i>
+        <span>{{ activeSystemError.msg }}</span>
+        <button v-if="activeSystemError.action" @click="activeSystemError.action()" class="ml-2 px-3 py-1 bg-white/20 rounded hover:bg-white/30 text-xs transition">{{ activeSystemError.actionLabel }}</button>
+    </div>
+ 
+    <!-- Compatibility Guide Overlay -->
+    <div v-if="showBrowserGuide" class="wechat-guide-overlay" @click="showBrowserGuide = false">
+        <i class="fa-solid fa-arrow-up-long text-6xl arrow-up-right"></i>
+        <div class="text-right mr-4 mt-2">
+            <h3 class="text-xl font-bold mb-2">当前浏览器不支持语音</h3>
+            <p class="text-sm opacity-90 mb-1">为了保证录音和AI评分功能正常</p>
+            <p class="text-sm opacity-90 text-yellow-300 font-bold">请点击右上角 <i class="fa-solid fa-ellipsis"></i></p>
+            <p class="text-sm opacity-90">选择“在浏览器打开”</p>
+            <div class="mt-2 text-xs opacity-75 border-t border-white/20 pt-2 text-right font-mono">
+                检测到: {{ browserName }}
+            </div>
+            <div class="mt-4 text-xs opacity-75 pt-1 text-right">
+                推荐: <i class="fa-brands fa-chrome"></i> Chrome / Edge / 系统自带
+            </div>
+        </div>
+    </div>
+ 
+    <!-- Recording Overlay -->
+    <div v-if="isRecording" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-[2px] pointer-events-none transition-opacity duration-200">
+        <div class="bg-black/75 backdrop-blur-md rounded-2xl p-6 flex flex-col items-center justify-center w-40 h-40 animate-success-pop shadow-2xl">
+            <div class="text-white text-4xl mb-3 animate-pulse">
+                <i class="fa-solid" :class="isTextMode ? 'fa-book-open' : 'fa-microphone-lines'"></i>
+            </div>
+            <p class="text-white font-bold text-base tracking-widest">{{ isTextMode ? '背诵中' : '正在录音' }}</p>
+            <p class="text-gray-400 text-[10px] mt-1.5 font-medium">松开 结束</p>
+        </div>
+    </div>
+
+    <!-- AI Loading Overlay -->
+    <div v-if="aiStatus === 'loading'" class="fixed bottom-4 left-4 z-10 flex items-center gap-2 px-3 py-1.5 bg-black/70 backdrop-blur rounded-full shadow-lg pointer-events-none transition-opacity duration-500 opacity-60">
+        <div class="w-2 h-2 bg-yellow-400 rounded-full animate-pulse"></div>
+        <span class="text-[10px] text-white">AI模型加载中...</span>
+    </div>
+    <div v-else-if="aiStatus === 'ready'" class="fixed bottom-4 left-4 z-10 flex items-center gap-2 px-3 py-1.5 bg-green-600/20 border border-green-500/30 backdrop-blur rounded-full shadow-lg pointer-events-none transition-opacity duration-1000 opacity-0">
+        <div class="w-2 h-2 bg-green-500 rounded-full"></div>
+        <span class="text-[10px] text-green-700">AI就绪</span>
+    </div>
+ 
+    <!-- LOGIN SCREEN -->
+    <div v-if="!currentUser && !showAdminPanel" class="flex flex-col items-center justify-center min-h-screen p-6 animate-success-pop relative">
+        <div class="absolute top-6 right-6 flex gap-3">
+            <button @click="showBackup = true" class="p-3 rounded-full transition-all active:scale-95 glass-panel text-slate-600 relative">
+                <i class="fa-solid fa-gear text-lg"></i>
+                <span v-if="isTextMode" class="absolute top-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white"></span>
+            </button>
+        </div>
+          
+        <div class="glass-panel p-8 rounded-3xl w-full max-w-md text-center shadow-xl">
+            <div class="mb-6 flex justify-center">
+                <div class="w-20 h-20 rounded-2xl bg-gradient-to-br from-masai-primary to-masai-secondary flex items-center justify-center shadow-lg transform rotate-3">
+                    <i class="fa-solid fa-hands-holding-circle text-4xl text-white"></i>
+                </div>
+            </div>
+            <h1 class="text-3xl font-extrabold mb-2 tracking-tight text-slate-800">MasAi 轻松手</h1>
+            <p class="text-xs font-medium tracking-widest uppercase mb-8 opacity-60 text-slate-500">AI 赋能 · 舒缓入微 · 心法合一</p>
+              
+            <div class="mb-6 relative group text-left">
+                <label class="text-xs font-bold ml-1 mb-1 block text-slate-500">授权账号</label>
+                <div class="relative">
+                    <i class="fa-solid fa-key absolute left-4 top-3.5 transition-colors text-slate-400"></i>
+                    <input type="text" v-model="inputVipCode" placeholder="请输入6位授权码" class="w-full rounded-xl py-3 pl-10 pr-4 font-mono text-center tracking-wider outline-none transition-all border uppercase bg-white border-slate-200 text-slate-800 focus:border-masai-primary focus:bg-white">
+                </div>
+            </div>
+              
+            <button @click="login" class="w-full bg-gradient-to-r from-masai-primary to-masai-secondary hover:brightness-110 text-white font-bold py-3.5 px-4 rounded-xl shadow-lg transform transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed mb-4 flex items-center justify-center gap-2">
+                <span>激活并进入</span> <i class="fa-solid fa-arrow-right text-xs"></i>
+            </button>
+            <p v-if="loginError" class="mb-2 text-masai-accent text-sm font-medium animate-bounce">{{ loginError }}</p>
+        </div>
+        <div class="absolute bottom-6 text-[10px] uppercase tracking-widest opacity-40 text-slate-600">MasAi Learning System v10.22 (Pro)</div>
+    </div>
+      
+    <!-- ADMIN -->
+    <div v-if="showAdminPanel" class="min-h-screen p-4 pt-10">
+        <div class="glass-panel rounded-xl p-6 max-w-2xl mx-auto bg-white">
+            <div class="flex justify-between items-center mb-6 border-b border-gray-200 pb-4">
+                <h2 class="text-xl font-bold text-slate-800">管理员控制台</h2>
+                <button @click="showAdminPanel = false" class="text-gray-500 hover:text-red-500">关闭</button>
+            </div>
+              
+            <div class="mb-8 border-b border-gray-200 pb-6">
+                <h3 class="font-bold mb-3 flex items-center gap-2">
+                    <i class="fa-solid fa-users-viewfinder text-masai-primary"></i> 学员数据分析
+                </h3>
+                <div class="flex flex-col gap-3">
+                    <textarea v-model="adminImportData" placeholder="在此处粘贴学员发来的备份乱码..." class="w-full h-20 rounded-lg p-3 text-xs font-mono border bg-white text-black border-gray-300"></textarea>
+                    <button @click="adminParseStudentData" class="bg-masai-primary hover:bg-masai-secondary text-white py-2 rounded-lg font-bold text-sm shadow-md transition-all">解析并添加学员</button>
+                </div>
+                  
+                <div v-if="adminRoster.length > 0" class="mt-4">
+                    <h4 class="text-xs font-bold opacity-60 mb-2 uppercase tracking-wider">已追踪学员 ({{adminRoster.length}})</h4>
+                    <div class="max-h-60 overflow-y-auto rounded-lg border border-gray-200 bg-slate-50">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-gray-100 text-gray-600">
+                                <tr>
+                                    <th class="p-3">账号</th>
+                                    <th class="p-3">进度</th>
+                                    <th class="p-3">最后活跃</th>
+                                    <th class="p-3 text-right">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="(student, idx) in adminRoster" :key="idx" class="border-t border-gray-200">
+                                    <td class="p-3 font-mono">{{ student.user }}</td>
+                                    <td class="p-3">
+                                        <div class="flex items-center gap-2">
+                                            <div class="w-16 h-2 rounded-full bg-gray-200 overflow-hidden">
+                                                <div class="h-full bg-green-500" :style="{width: student.progress + '%'}"></div>
+                                            </div>
+                                            <span class="text-xs opacity-70">{{ student.progress }}%</span>
+                                        </div>
+                                    </td>
+                                    <td class="p-3 text-xs opacity-70">{{ new Date(student.date).toLocaleDateString() }}</td>
+                                    <td class="p-3 text-right">
+                                        <button @click="removeStudent(idx)" class="text-red-400 hover:text-red-600 text-xs"><i class="fa-solid fa-trash"></i></button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mb-6">
+                <h3 class="font-bold mb-2">重置账号有效期</h3>
+                 <div class="flex gap-2">
+                    <input v-model="resetTargetCode" placeholder="输入要重置的授权码" class="border p-2 rounded text-sm w-full bg-white text-black border-gray-300">
+                    <button @click="resetCodeStatus" class="bg-red-500 text-white px-4 py-2 rounded text-sm whitespace-nowrap">重置</button>
+                 </div>
+            </div>
+        </div>
+    </div>
+ 
+    <!-- MAIN APP -->
+    <div v-else-if="currentUser" class="flex flex-col h-screen overflow-hidden">
+        <header class="glass-panel z-20 px-5 py-4 rounded-b-3xl shrink-0 relative shadow-sm transition-colors" :style="hasSystemErrors ? 'margin-top: 40px;' : ''">
+            <div class="flex justify-between items-start mb-2">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-masai-primary to-masai-secondary flex items-center justify-center shadow text-white">
+                        <i class="fa-solid fa-robot text-lg"></i>
+                    </div>
+                    <div>
+                        <!-- Admin Trigger: 3 clicks on Title -->
+                        <h2 @click="handleAdminTap" class="font-bold text-lg leading-none tracking-tight cursor-pointer select-none active:scale-95 transition-transform text-slate-800">MasAi 轻松手</h2>
+                        <div class="flex items-center gap-1 mt-1 opacity-70">
+                            <i class="fa-solid fa-graduation-cap text-[10px]"></i>
+                            <span class="text-[10px] font-medium" v-if="daysRemaining >= 0">有效期剩余: {{ daysRemaining }} 天</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Dual Model Status Indicator -->
+                <div class="flex flex-col items-end gap-1.5">
+                      <div class="flex items-center gap-2 bg-white/80 px-2.5 py-1.5 rounded-full border border-slate-100 shadow-sm backdrop-blur-md transition-all duration-500">
+                        <!-- NLP Status -->
+                        <div class="flex items-center gap-1.5 border-r border-slate-200 pr-2">
+                            <div class="status-dot" :class="aiStatus === 'ready' ? 'ready' : (aiStatus === 'loading' ? 'loading' : 'error')"></div>
+                            <span class="text-[10px] font-bold text-slate-600">语义</span>
+                        </div>
+                        <!-- ASR Status -->
+                        <div class="flex items-center gap-1.5">
+                            <div class="status-dot" :class="hasAsrSupport ? 'ready' : 'error'"></div>
+                            <span class="text-[10px] font-bold text-slate-600">语音</span>
+                        </div>
+                      </div>
+                </div>
+            </div>
+            
+            <!-- Controls & Progress -->
+            <div class="relative mt-1 px-1">
+                <div class="flex items-center justify-between text-xs font-semibold text-slate-500 mb-1.5">
+                    <div class="flex gap-2">
+                          <div class="relative">
+                            <select v-model="filterMode" class="custom-select h-6 pl-2 pr-5 text-[10px] rounded-full border font-bold outline-none bg-white text-indigo-600 border-indigo-100">
+                                <option value="all">全部</option>
+                                <option value="0">未开始</option>
+                                <option value="1-4">练习中</option>
+                                <option value="5">已通关</option>
+                            </select>
+                          </div>
+                          <button @click="showBackup = true" class="w-6 h-6 rounded-full flex items-center justify-center bg-white border border-slate-200 text-slate-500">
+                            <i class="fa-solid fa-gear text-[10px]"></i>
+                          </button>
+                    </div>
+                    <span class="text-slate-900">{{ totalMastered }} <span class="opacity-50">/ {{ totalTestableItems }}</span></span>
+                </div>
+                <div class="h-2 w-full rounded-full overflow-hidden bg-slate-100">
+                    <div class="h-full rounded-full bg-gradient-to-r from-masai-primary to-masai-secondary transition-all duration-500 ease-out relative" :style="{ width: progressPercentage + '%' }">
+                          <div class="progress-bar-shine"></div>
+                    </div>
+                </div>
+            </div>
+        </header>
+ 
+        <div class="flex-1 overflow-y-auto p-4 space-y-3 pb-32">
+            <template v-for="node in filteredData" :key="node.id">
+                <node-item :node="node" :level="1" :dark="false" @start-test="openTestModal"></node-item>
+            </template>
+            <div v-if="filteredData.length === 0" class="text-center py-10 opacity-50 text-sm">没有找到符合条件的内容</div>
+            <div class="h-8"></div>
+        </div>
+ 
+        <!-- Testing Modal -->
+        <transition name="fade">
+        <div v-if="currentTestNode" class="fixed inset-0 z-50 flex items-end justify-center">
+            <div class="absolute inset-0 backdrop-blur-sm transition-opacity bg-slate-900/20"
+                 @click="closeTestModal"></div>
+              
+            <div class="bottom-sheet w-full max-w-lg rounded-t-[2rem] relative z-10 animate-slide-up flex flex-col max-h-[92vh] overflow-hidden">
+                <div class="w-full flex justify-center pt-3 pb-1 shrink-0" @click="closeTestModal">
+                      <div class="w-12 h-1.5 rounded-full opacity-20 bg-black"></div>
+                </div>
+ 
+                <div class="px-6 pb-2 shrink-0">
+                      <div class="flex justify-between items-center mb-4">
+                        <div>
+                            <h3 class="text-xl font-bold tracking-tight text-slate-900">考核模式</h3>
+                            <div class="flex items-center gap-2 mt-1">
+                                <span class="text-xs text-slate-500">当前句通关进度:</span>
+                                <div class="flex gap-1">
+                                    <div v-for="n in 5" :key="n" class="w-2 h-2 rounded-full transition-all duration-300" :class="n <= getPassCount(currentTestNode.id) ? 'bg-masai-success' : 'bg-slate-200'"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div v-if="getPassCount(currentTestNode.id) >= 5" class="px-3 py-1 rounded-full bg-masai-success/10 border border-masai-success/20 text-masai-success text-xs font-bold flex items-center gap-1">
+                            <i class="fa-solid fa-check-circle"></i> 已掌握
+                        </div>
+                    </div>
+                </div>
+ 
+                <!-- Content Area - Maximized -->
+                <div class="flex-1 overflow-y-auto px-6 mb-2">
+                    <div class="p-6 rounded-2xl flex flex-col justify-center relative group border transition-colors h-full min-h-[50vh] cursor-pointer bg-slate-50 border-slate-200"
+                         @click="toggleReveal">
+                          
+                        <div v-if="currentTestNode.context" class="mb-4 pb-4 border-b border-dashed blur-transition" :class="['border-slate-200', isRecording ? 'opacity-30 blur-[2px]' : 'opacity-100']">
+                            <div class="flex items-center gap-2 mb-1 opacity-70">
+                                 <i class="fa-solid fa-circle-info text-xs"></i>
+                                 <span class="text-xs font-bold uppercase">情境与心法</span>
+                            </div>
+                            <p class="text-sm italic leading-relaxed opacity-90 text-slate-600" v-html="formatContextText(currentTestNode.context)"></p>
+                        </div>
+                          
+                        <div class="relative w-full flex-1 flex flex-col justify-center">
+                            <p class="text-lg leading-relaxed text-center font-medium whitespace-pre-wrap transition-all duration-300"
+                               :class="['text-slate-800', !isRevealed ? 'blur-active opacity-60' : 'opacity-100']">
+                                {{ currentTestNode.content }}
+                            </p>
+                             
+                            <div v-if="!isRevealed" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                <span class="text-xs font-bold uppercase tracking-widest opacity-30 text-black">点击查看/隐藏</span>
+                            </div>
+                        </div>
+                          
+                        <!-- Result Overlay -->
+                        <div v-if="lastResult" class="absolute inset-0 z-30 bg-white flex flex-col overflow-hidden rounded-2xl" @click.stop>
+                            <div class="shrink-0 px-5 py-3 border-b border-gray-100 bg-slate-50 flex items-center justify-between shadow-sm z-20">
+                                <div class="flex items-center gap-3">
+                                    <div class="text-3xl animate-bounce">{{ lastResult.icon }}</div>
+                                    <div>
+                                        <div class="font-bold text-lg leading-none flex items-center gap-2" :class="lastResult.success ? 'text-masai-success' : 'text-masai-accent'">
+                                            {{ lastResult.msg }}
+                                            <span v-if="lastResult.semanticScore !== undefined && lastResult.semanticScore > 0" class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 border font-normal">
+                                                AI相似度: {{ lastResult.semanticScore }}%
+                                            </span>
+                                        </div>
+                                        <div v-if="lastResult.accuracy !== undefined && lastResult.accuracy > 0" class="text-xs text-slate-500 font-mono mt-1 opacity-50">
+                                            字面参考: {{ lastResult.accuracy }}% (仅供参考)
+                                        </div>
+                                    </div>
+                                </div>
+                                <button v-if="isTextMode && !lastResult.success" @click.stop="manualPass" class="px-3 py-1.5 rounded-full text-xs font-bold bg-masai-success text-white">背过了</button>
+                            </div>
+
+                            <div class="flex-1 overflow-y-auto px-5 py-4 bg-white relative w-full scroll-smooth">
+                                <div class="text-xs uppercase tracking-wider text-slate-400 font-bold mb-3 sticky top-0 bg-white/95 backdrop-blur-sm py-1 z-10 w-full border-b border-slate-50">复盘对照</div>
+                                <p class="leading-relaxed font-medium text-slate-800 break-all whitespace-pre-wrap pb-4" 
+                                   :class="getAdaptiveTextClass(currentTestNode?.content?.length || 0)"
+                                   v-html="lastResult.diffHtml || lastResult.userText">
+                                </p>
+                            </div>
+
+                            <div class="shrink-0 py-2 bg-slate-50 border-t border-slate-100 text-center z-20 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+                                <div class="flex justify-center gap-4 mb-1 text-xs text-slate-500 font-medium">
+                                    <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-green-600"></span> 读对</span>
+                                    <span class="flex items-center gap-1.5"><span class="text-red-500 line-through decoration-2 opacity-70">漏/错</span></span>
+                                    <span class="flex items-center gap-1.5"><span class="bg-yellow-300 w-2 h-2 rounded-sm border border-yellow-400"></span> 多读</span>
+                                </div>
+                                <div class="text-[10px] text-slate-400 animate-pulse font-bold tracking-widest">( 按住下方按钮即可重试 )</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+ 
+                <!-- Controls -->
+                <div class="shrink-0 px-6 pt-3 pb-safe bg-white/80 backdrop-blur-md border-t border-slate-200">
+                    <div class="flex items-center justify-center mb-4">
+                        <button 
+                            @mousedown.prevent="startRecording"
+                            @touchstart.prevent="startRecording"
+                            @mouseup.prevent="stopRecording"
+                            @touchend.prevent="stopRecording"
+                            class="w-full h-12 rounded-lg flex items-center justify-center shadow-sm border border-gray-200 font-bold tracking-widest transition-all duration-100 active:scale-[0.99] active:bg-gray-200 no-touch-action select-none"
+                            :class="[
+                                isRecording ? 'bg-gray-200 text-slate-800 border-gray-300 shadow-inner' : 'bg-white text-slate-800 hover:bg-gray-50'
+                            ]">
+                            <span class="flex items-center gap-2">
+                                <i class="fa-solid" :class="isRecording ? 'fa-microphone-lines animate-pulse' : (isTextMode ? 'fa-book-open' : 'fa-microphone')"></i>
+                                {{ isRecording ? '松开 结束' : (isTextMode ? '按住 背诵' : '按住 说话') }}
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        </transition>
+ 
+        <!-- Backup Modal -->
+        <div v-if="showBackup" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-6">
+            <div class="glass-panel w-full max-w-md rounded-2xl p-6 border-t border-white/20 shadow-2xl bg-white">
+                <h3 class="text-xl font-bold mb-4 text-slate-800">数据备份</h3>
+                <p class="text-xs mb-3 text-slate-500">复制下方乱码保存，或粘贴乱码恢复。</p>
+                <textarea v-model="backupData" class="w-full h-32 rounded-xl p-3 text-xs font-mono mb-6 border bg-slate-50 border-slate-200 text-slate-800"></textarea>
+                <div class="flex gap-3">
+                    <button @click="generateBackup" class="flex-1 bg-masai-primary text-white py-2.5 rounded-lg font-bold">生成备份</button>
+                    <button @click="restoreBackup" class="flex-1 bg-slate-500 text-white py-2.5 rounded-lg font-bold">恢复数据</button>
+                </div>
+                <button @click="showBackup = false" class="w-full mt-4 py-2 text-sm opacity-60">关闭窗口</button>
+            </div>
+        </div>
+    </div>
+</div>
+ 
+<!-- Node Item Template -->
+<template id="node-item-template">
+    <div :class="isHeader ? 'mb-2' : 'mb-3'">
+        <div class="flex items-stretch group">
+            <div class="flex-1 min-w-0">
+                <div @click="handleClick" class="relative overflow-hidden transition-all duration-200 rounded-lg" :class="nodeClass">
+                    <div class="relative z-10">
+                        <div v-if="isHeader">
+                            <div v-if="level === 1" class="flex justify-between items-center py-3 px-4 bg-masai-primary">
+                                <h3 class="text-[16px] font-bold tracking-tight flex items-center gap-3 text-white"><span class="font-mono text-xs opacity-70 font-normal">{{ numberedPart }}</span><span>{{ textPart }}</span></h3><i :class="expanded ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right'" class="text-sm opacity-70 text-white"></i>
+                            </div>
+                            <div v-else-if="level === 2" class="flex justify-between items-center py-2 px-3 bg-slate-100">
+                                <h4 class="text-[15px] font-bold tracking-normal flex items-center gap-2 text-slate-800"><span class="font-mono text-xs opacity-50 font-normal">{{ numberedPart }}</span><span>{{ textPart }}</span></h4><i :class="expanded ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right'" class="text-xs opacity-40"></i>
+                            </div>
+                            <div v-else-if="level === 3" class="flex justify-between items-center py-1.5 px-3">
+                                <h5 class="text-[14px] font-medium tracking-normal flex items-center gap-2 text-slate-600"><span class="font-mono text-[10px] opacity-40 font-normal">{{ numberedPart }}</span><span>{{ textPart }}</span></h5><i :class="expanded ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right'" class="text-[10px] opacity-30"></i>
+                            </div>
+                             <div v-else class="flex justify-between items-center py-1 px-3">
+                                <h6 class="text-[13px] font-normal opacity-90 flex items-center gap-1.5 text-slate-500"><span class="font-light text-[10px] opacity-40 font-mono">{{ numberedPart }}</span><span>{{ textPart }}</span></h6><i :class="expanded ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right'" class="text-[10px] opacity-30"></i>
+                            </div>
+                        </div>
+                        <div v-else class="flex flex-col gap-2 p-3">
+                            <!-- New: Render parsed node components (Actions, Analysis, Branches, etc.) -->
+                            <div v-if="node.parsedContent && node.parsedContent.length > 0">
+                                <div v-for="(item, idx) in node.parsedContent" :key="idx">
+                                     
+                                    <!-- 动作 Action -->
+                                    <div v-if="item.type === 'action'" class="node-type-action p-2 mb-2">
+                                        <div class="flex items-start gap-2">
+                                            <i class="fa-solid fa-hand-sparkles mt-1 text-gray-400"></i>
+                                            <span>{{ item.text }}</span>
+                                        </div>
+                                    </div>
+
+                                    <!-- 教学解析 Analysis -->
+                                    <div v-else-if="item.type === 'analysis'" class="node-type-analysis mb-2">
+                                        <div class="flex items-center gap-1 font-bold mb-1 opacity-80"><i class="fa-solid fa-lightbulb"></i> 解析</div>
+                                        <div class="leading-relaxed">{{ item.text }}</div>
+                                    </div>
+
+                                    <!-- 分支 Branch -->
+                                    <div v-else-if="item.type === 'branch'" class="node-type-branch mb-2">
+                                        <i class="fa-solid fa-code-branch mr-1"></i> {{ item.text }}
+                                    </div>
+
+                                    <!-- 必背话术 Testable (Handled by parent click for modal, but displayed here) -->
+                                    <div v-else-if="item.type === 'testable'" class="mb-2">
+                                        <div class="flex justify-between items-start gap-3">
+                                            <div class="flex-1">
+                                                <div class="flex items-center gap-2 mb-2">
+                                                    <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded border uppercase tracking-wider bg-indigo-50 text-indigo-600 border-indigo-100"><i class="fa-solid fa-microphone-lines text-[9px]"></i> 必背
+                                                        <span class="ml-1 text-[9px] opacity-80" :class="passCount >= 5 ? 'text-green-500' : (passCount > 0 ? 'text-blue-500' : 'text-gray-400')">[{{ passCount }}/5]</span>
+                                                    </span>
+                                                    <span v-if="passCount >= 5" class="inline-flex items-center gap-1 text-[10px] font-bold text-masai-success animate-pulse"><i class="fa-solid fa-medal"></i> 已通关</span>
+                                                </div>
+                                                <span class="text-[15px] font-medium leading-relaxed block whitespace-pre-wrap text-slate-700">{{ item.text }}</span>
+                                            </div>
+                                            <div class="flex flex-col gap-1 items-center justify-center pl-2 pt-1 border-l border-slate-100">
+                                                <div v-for="n in 5" :key="n" class="w-1.5 h-1.5 rounded-full transition-all duration-300" :class="n <= passCount ? 'bg-masai-success scale-125' : 'bg-slate-200'"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- 普通 Context -->
+                                    <div v-else class="text-sm text-gray-500 italic mb-2">
+                                        {{ item.text }}
+                                    </div>
+                                </div>
+                            </div>
+                             
+                            <!-- Fallback for legacy format if any -->
+                            <div v-else class="text-[15px] font-medium leading-relaxed block whitespace-pre-wrap text-slate-500">{{ node.content }}</div>
+                        </div>
+                    </div>
+                </div>
+                <div v-if="(expanded || node.type !== 'header') && node.children && node.children.length > 0" class="mt-1 space-y-1">
+                    <node-item v-for="child in node.children" :key="child.id" :node="child" :level="level + 1" :dark="dark" @start-test="$emit('start-test', $event)"></node-item>
+                </div>
+            </div>
+        </div>
+    </div>
+</template>
+ 
+<script>
+// Extract common utilities to global scope
+const { createApp, ref, reactive, computed, onMounted, watch, provide, inject } = Vue;
+ 
+// Diff Match Patch instance
+let dmp = null;
+try {
+    dmp = new diff_match_patch();
+} catch (e) {
+    console.error("Failed to initialize diff_match_patch:", e);
+}
+
+// === SMART CLEANING LOGIC ===
+const TextNormalizer = {
+    removePunctuation(text) {
+        return text.replace(/[，。！？、,!?\s：:]/g, '');
+    },
+    removeFillerWords(text) {
+        return text.replace(/(那个|然后|嗯|啊|呃|就是|那个啥)/g, '');
+    },
+    correctCommonErrors(text) {
+        const corrections = [
+            { w: '登陆', r: '登录' },
+            { w: '帐号', r: '账号' },
+            { w: '连', r: '连' },
+            { w: '像', r: '像' }
+        ];
+        let res = text;
+        corrections.forEach(c => {
+            res = res.replaceAll(c.w, c.r);
+        });
+        return res;
+    },
+    normalize(text) {
+        if(!text) return '';
+        let res = text.toLowerCase();
+        res = this.removePunctuation(res);
+        res = this.removeFillerWords(res);
+        res = this.correctCommonErrors(res);
+        return res;
+    }
+};
+
+// === SEMANTIC SCORING (Transformers.js) ===
+const SemanticScorer = {
+    extractor: null,
+    readyPromise: null, 
+    status: ref('idle'), 
+
+    init() {
+        if (this.readyPromise) return this.readyPromise;
+        this.status.value = 'loading';
+        
+        this.readyPromise = (async () => {
+            try {
+                this.extractor = await window.pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2');
+                console.log("AI Model Loaded");
+                this.status.value = 'ready';
+            } catch (e) {
+                console.error("AI Model Load Failed", e);
+                this.status.value = 'error';
+            }
+        })();
+        return this.readyPromise;
+    },
+
+    async getScore(text1, text2) {
+        if (!this.extractor) {
+             if (this.readyPromise) await this.readyPromise;
+             else await this.init();
+        }
+        
+        if (!this.extractor) return 0;
+        
+        try {
+            const output1 = await this.extractor(text1, { pooling: 'mean', normalize: true });
+            const output2 = await this.extractor(text2, { pooling: 'mean', normalize: true });
+            
+            // 计算余弦相似度
+            const vec1 = output1.data;
+            const vec2 = output2.data;
+            let dot = 0;
+            for(let i=0; i<vec1.length; i++) {
+                dot += vec1[i] * vec2[i];
+            }
+            return dot; // 范围 -1 到 1
+        } catch(e) {
+            console.error("Scoring error", e);
+            return 0;
+        }
+    }
+};
+
+const RAW_MARKDOWN = `# 第一章：破冰与接待（建立亲和力）
+## 1. 进门与茶水关怀
+【动作】看到客户进门，立即起身迎接，眼神接触，保持微笑。
+【必背话术】帅哥，来这里先坐一会儿，这两天可太冷了，我给你接杯热水，暖和暖和。喝茶，还是白水，帅哥？
+【情境分支】如果 1：客户回答：白水/茶。
+【动作】端来水杯，递给客户时身体微躬。
+【必背话术】来，稍微有点儿烫哈。
+【情境分支】如果 2：客户回答：不喝。
+【动作】依然去接一杯水放在客户面前，不可空手回来。
+【必背话术】外面现在冷，那给你接个茶，打开一下身体的循环，一会按摩效果也更好。
+【教学解析】拒绝处理逻辑：客户说“不喝”通常是客气或防备。我们坚持倒水并加上“打开身体循环”这个专业理由，是为了：1. 即使他不喝，服务姿态也做足了；2. 用“为了效果更好”这个利益点来覆盖客户的拒绝，暗示我们做的每一步都是专业的，不仅仅是客套。
+## 2. 信息核对与稀缺感营造
+【必背话术】帅哥咱们约的是几点呀？（等待客户回答：2点）帅哥，你手机号是多少？（等待客户回答：6678）
+【动作】假装核对系统，表情惊喜。
+【必背话术】帅哥你团的是xx分钟xx部位的。你挺幸运，买的时候，正好赶上买一送一的，这个码只有一个，登记一下你的名字和年龄，下次过来报信息就可以了，就不用核销啦。
+【动作】记录卡卷后4位。
+【教学解析】稀缺性锚定：必须强调“幸运”、“正好赶上”、“只有一个码”。这会让客户产生“占了便宜”的愉悦感，降低后续对服务的挑剔度。锁定回头客：话术中植入“下次过来”和“不用核销”，是提前预设客户会二次到店。不用核销意味着流程更顺畅，给客户一种VIP的便捷暗示。
+## 3. 身份登记与破冰赞美
+【必背话术】怎么称呼？（等待客户回答：陈）
+【动作】记录名字。
+【必背话术】多大啦，哥/咱们年龄是多大？（等待客户回答：43岁）
+【动作】做出惊讶、不敢相信的表情，停顿一秒再说话。
+【必背话术】看着不像。看着好小。
+【动作】记录年龄。
+【教学解析】情绪价值拉满：对于中年男性，“看着小/年轻”是最高级的赞美。无论客户报多少岁，反应都要大，要真诚。这能瞬间击穿客户的心理防线。记录年龄也是为了后续判断其身体代谢能力做数据支撑。
+## 4. 细节观察（踩低捧高法）
+【动作】扫描客户全身：眼睛、肤色、发型、纹身、身材等。
+【必背话术】（以眼睛为例）帅哥你眼睛好大哦，别人说过没有，你看我双眼皮花2万多割的，都没有你那个大，你的也太大了吧，我要有你眼睛那么大就好了，我还开了眼角的。
+【教学解析】踩低捧高策略：单纯夸客户“眼睛大”很廉价。通过“我花了2万多整容也没你天然的好看”这种自贬的方式，极大地抬高了客户的优越感。暴露自己的隐私（整容价格）能快速把关系拉近为“自己人”。
+# 第二章：引导式问诊（挖掘痛点）
+## 5. 症状引导（禁止直接陈述）
+【必背话术】咱们平时肩颈腰背是哪块不得劲儿？
+【情境分支】如果 1：客户说：肩膀/背。
+【必背话术】你是感觉发硬还是就发沉，还是偶尔会出现疼痛？
+【情境分支】如果 2：客户说：腰。
+【必背话术】是弯不下去，还是直不起来，感觉怎么个难受法儿？
+【情境分支】如果 3：客户说：胳膊。
+【必背话术】是感觉没有劲儿还是抬的时候感觉有点儿疼？
+【情境分支】如果 4：客户说：头。
+【必背话术】你是感觉发昏还是就发沉，还是偶尔会出现疼痛，睡眠怎么样？
+【情境分支】如果 5：客户说：脖子。
+【必背话术】转的时候嘎嘎响，还是转不动？
+【教学解析】选择题问诊法：不要问开放式问题，要给选择题（发硬还是发沉？弯不下还是直不起？）。这能帮助不善表达的客户精准描述症状，同时显得我们经验丰富，知道这些具体症状的存在。
+## 6. 确认病程与扩大需求
+【必背话术】是最近刚刚开始疼，还是，疼多久了？
+【情境分支】如果 1：当客户只说了一个地方（如腰部）时。
+【必背话术】腰部。胳膊这些呢？别的还有那块不得劲儿吗？
+【情境分支】如果 2：客户说没问题。
+【必背话术】那挺好，好多来我们这里不是胳膊抬不起来的，就是腰直不起来的。
+【教学解析】反向危机植入：当客户说没问题时，我们列举“抬不起来”、“直不起来”的极端案例，表面是夸他好，实际是暗示“来我们这的重症很多，你如果不注意，未来也可能这样”。
+# 第三章：动作检测（实锤问题）
+## 7. 入室与再次赞美
+【必背话术】一会儿按摩是xx时间，你要先上个洗手间不。（客户：上）说：我带你去，在这边。（客户：不上）说：来，你跟我进这个屋子， 围脖衣服挂这里就行。温度还合适吗？
+【动作】客户脱衣后。
+【必背话术】刚刚穿着衣服没有仔细看，你身材真好。刚刚在外面没有仔细看，你皮肤真好。
+【教学解析】私密空间破冰：脱去外套进入小房间，客户会有本能的防御感。此时再次针对身材/皮肤进行具体赞美，能缓解客户的尴尬，让气氛重新轻松起来。
+## 8. 肩部动作1：偏头检测
+【必背话术】来，帅哥，你刚刚给我说你xx痛，跟我做2个动作，我看看你xx的情况。来像我一样，头往这边偏哈，肩膀不要动。
+【动作】一个手掰着头，一个手压着肩膀。
+【必背话术】还能偏不，到头了是吧？
+【动作】压肩膀的手不动，掰头的手放下来找斜方肌。
+【必背话术】这块儿是啥感觉啊？（客户：有点疼）哎呀，你看我都还没有用劲儿，我手这轻轻一搭你就疼。来往这边偏，我在看看这边。
+【动作】换一边，重复上述动作。
+【必背话术】这边呢？啥感觉？（客户：疼/还好）造左边呢，那边疼点儿。
+【教学解析】责任撇清与对比：“我都还没用劲儿你就疼”是核心话术。必须把疼痛归结为客户身体差，而不是我手重。通过左右两边的痛感对比，让客户直观感受到身体的不平衡。
+## 9. 肩部动作2：举手检测
+【必背话术】胳膊慢慢抬起来，掌心不要合拢，然后用胳膊贴耳朵哈。
+【动作】用手帮助贴耳朵，同时用力捏斜方肌。
+【必背话术】这块儿啥感觉？（客户：有点紧）嘎嘎硬，你看按不动呢，这块儿很硬，所以刚刚你这块儿我一摸着你就痛。
+【动作】捏胳膊问题点。
+【必背话术】这块我在帮你看下，这块儿啥感觉，有酸胀的感觉吗？（客户：～～～～～）这块是不是好点儿？
+【动作】捏回斜方肌。
+【必背话术】那主要是这块，我一会儿着重重你看一下哈，这块有问题带着，肩胛骨多少也有问题，你来背手我看看哈。
+【教学解析】形容词具象化：使用“嘎嘎硬”这种词，比说“很硬”更有冲击力。提出“带着肩胛骨也有问题”，是提前做关联铺垫，让客户觉得问题不是孤立的，是一连串的。
+## 10. 肩部动作3：扣手（背手）检测
+【动作】演示背手动作。
+【必背话术】帅哥来像我一样背手。
+【情境分支】如果 1：背不上。
+【动作】一手抓手上提，一手托手腕，抓着不松手，另一手捏胳膊肌肉、顶肩胛骨缝。
+【必背话术】哎呀，你这个差的有点儿远啊，来我帮下你哈，还能往上不。这个是啥感觉？这块啥感觉？这块啥感觉？
+【动作】放下客户的手。
+【必背话术】你这个手活动有点受限了啊，你看你这儿上也上不去，下也下不来的，来换个手我在看一下哈。
+【情境分支】如果 2：背得上。
+【动作】一手放肩胛骨，一手掰胳膊，捏肌肉，顶骨缝。
+【必背话术】这块啥感觉？这块啥感觉？
+【动作】放下客户的手。
+【必背话术】那你这个还行，好多人都背不上去，搁老远了，你这块儿虽然摸着疼，但是你活动还没有受限，换这边儿我在看一下。
+【情境分支】如果 3：总结-先背的上，再背不上。
+【必背话术】刚刚那边就好点，至少咱们能背上去，这边就差点劲儿，你看，摸都摸不到，又上不去，又下不来，一会儿这边着重帮你看看。
+【情境分支】如果 4：总结-先背不上，再背的上。
+【必背话术】你自己感受，这边是不是就好多了，至少咱们能背上去，那边就差点劲儿，刚刚那边，摸都摸不到，又上不去，又下不来，这边儿还好，一会儿着重帮你看看这边。
+【情境分支】如果 5：总结-都背不上。
+【必背话术】一会儿好好给你看看，我一月得接几百个客户，两边都背不上的，一共就3个。
+【教学解析】极端数据恐吓：如果两边都背不上，必须说“几百个客户里就3个”。这个极低的数据会让客户产生巨大的健康恐慌——“我竟然是病得最重的那一小撮人”，从而迫切希望治疗。
+## 11. 肩部动作4：小飞燕
+【动作】客户站直双手后摆，把着手腕轻轻上抬，在最高限度保持不动。
+【必背话术】帅哥来像我一样，站直，两个手往后摆。还能往上不？正常我们这个手，是可以抬到75度的，你看这个，能有40度啊。
+【动作】一手把着2个手腕，一个手锤鼓起来的肉，捏两边的肩膀头子。
+【必背话术】这块啥感觉，会有点紧吧？这块啥感觉，会不会有酸胀感，拉扯感，没有出现疼痛是吧？
+【必背话术】帅哥你看我摸你这儿你说疼，举上去的时候又这块儿难受，这块，这块，这块，你这上面就是摸哪，哪儿疼了你现在主要是肩周这一块儿的问题，一会肩周，我着重帮你看一下。
+【教学解析】数据化诊断：用“75度 vs 40度”的对比，将模糊的感觉转化为可视化的数据差距，更有说服力。最后的总结用了排比句（这块、这块、这块），营造出“满身是病、无处不疼”的氛围。
+## 12. 腰部/腿部检测
+【必背话术】来腿打直哈，来往下。
+【动作】2个手放着腰上面慢慢往下压。
+【必背话术】还能往下不？
+【动作】一个手把着腰，一个手的掌心来回推。
+【必背话术】这块是啥感觉？
+【动作】敲一下腿中间。
+【必背话术】这块儿是啥感觉，是不是也感觉有点拉扯的感觉？
+【必背话术】你腰这块的问题是脊柱上这一条筋有压迫，腰的问题很多都不再腰上，来给我做一下这个动作。
+【教学解析】认知颠覆：“腰的问题很多都不在腰上，是脊柱筋压迫”。这句话能瞬间建立专家形象，让客户觉得你懂他不懂的深层原理，为后续的全身调理或脊柱项目埋下伏笔。
+# 第四章：手诊（触感营销与升单）
+## 13. 铺垫与准备
+【动作】铺床，拿毛巾。
+【必背话术】刚刚看你做动作的时候，手也上不去，腰又下不来，你把上面的衣服脱一下，躺这里就行，这个都是一客一消毒的，我手诊一下，然后机器人在针对你不舒服的点疏通哈，这个是现在市面上最高端的理疗机器人，国家运动员都是用的这个。
+【动作】顾客裤子拖到腰下，围帕子，盖浴巾蒙头。
+【必背话术】帅哥你这个裤子得稍微下去点儿。帅哥温度咋样，要不要调高一点儿？
+【教学解析】权威背书：一定要在此时抛出“国家运动员都在用”和“最高端机器人”，提升服务的预期价值。蒙头是为了让客户更专注于触觉感受，减少视觉干扰。
+## 14. 展油与推大椎（寻找淤堵）
+【必背话术】帅哥。我开始展油了哈。
+【动作】波浪式展油，手势轻。推大椎第一遍（不说话）。推大椎第二遍：一手打平，推动整个人晃动。
+【必背话术】帅哥你多少斤啊？（客户：xxx）帅哥，你看你100多斤，我轻轻的还没有用力，你整个人都在晃。你看，你可以抬头看一下我，我一点儿力都没有用。特别晃，推都推不过去。
+【动作】对比顺畅部位和淤堵部位。
+【必背话术】你看一下，你这块儿对吧？这块儿轻轻一推就推过来。你看到这块儿，我使劲儿推推不动，是不是你看这块儿一推就推过去了。你看这块儿就有阻力。
+【动作】稍给劲按压问题点。
+【必背话术】这块儿啥感觉，你看别的地方平平的，这个地方明显有点高哈。
+【教学解析】物理证据：“身体晃动”是证明淤堵的绝佳物理证据。逻辑是：不堵则滑过，堵则受力晃动。让客户抬头看你没用力，是视觉验证。这套组合拳让客户无法反驳“堵”的事实。
+## 15. 腰部诊断与寒气
+【动作】按腰两侧来回捋，摸腰凉不凉。
+【必背话术】这块儿有什么感觉，有没有酸胀的感觉？（客户：～）你是做什么工作的，平时是坐的多吗？这个地方有劳损哈。还有淤堵。
+【情境分支】如果 1：男/女 摸到腰凉。
+【必背话术】你看你现在腰特别凉，就是这个地方的淤堵，血液过不去，他就暖和不了。就和女生痛经一样。（若是女性加问：来大姨妈的时候颜色是什么颜色？）
+【教学解析】职业病归因：问职业并归因为“坐得多”，会让客户觉得“怪不得我腰疼，原来是工作原因”，从而降低防备，接受“劳损”的诊断。
+## 16. 套餐总结与升单（关键转折）
+【必背话术】帅哥，你看你今天团的那个券儿是58，然后每次70分钟，然后一共做两次，对不对？然后套餐的话，就是啊，是每个部位15分钟，这儿15分钟，这儿15分钟，这儿15分钟。每个部位15分钟的话属于一个放松，它解决不了问题。
+【必背话术】因为刚刚不管你做动作啊，手这些背不上去。包括我刚刚给你推你的那个脊柱，也是你肩周的问题比较重，我建议您把时间全部都放在肩周上，这样的话能帮你解决问题。我们正常做一个部位的话，就是200多。
+【必背话术】刚刚也跟你聊的挺好的，我建议你就是啊，今天我就帮你把所有的时间全部放在这儿，腰上面也有问题，可以下次再来弄，你说呢。
+【教学解析】以退为进升单法：先贬低原套餐：那是“放松”，解决不了你刚才那些“背不上去”的大问题。提出聚焦方案：把所有时间集中攻克肩周。价值锚定：正常要200多，今天因为聊得好才给你调（人情味）。预留后路：腰的问题“下次再来弄”，直接锁定了二次到店。
+## 17. 斜方肌推拿（结节确认）
+【动作】推斜方肌A第1遍（不说话）。推斜方肌A第2遍（指腹反复按问题点）。
+【必背话术】哎呀妈呀，帅哥，感受到没？这一大坨，你感受到没？里面在闪烁，感受到没有咯楞咯楞的？你看，你这块是不是就感觉没有咯楞咯楞的有吗？没有是吧？这些是不是都没有？你看，你，你按这块儿，我按这块儿。感受到没有，是不是咯楞咯楞的？
+【必背话术】你刚刚因为你说你是做那个剪辑的嘛，你这个这个手一直都在那个点鼠标对吧，所以说你总用它使用的多。你看，像咱们吃饭呀、刷碗呀，平时拿手机都是拿手在这儿用着，对不对？就是你用的多，这块儿地方才会产生筋节，你看现在这一块儿的话，淤堵有点儿严重，这一片都是。一会儿这个地方啊，我着重帮你给你疏通一下啊，现场立马都能帮你把这个地方做出效果的啊，到时候你自己感受一下看一下。
+【动作】推斜方肌B（对比左右）。
+【必背话术】帅哥感受到没有，这块有点，照上面好的多，我在帮你看看那边哈。
+【教学解析】感官词汇轰炸：“一大坨”、“闪烁”、“咯楞咯楞”。这些词汇极具画面感。通过场景化描述（鼠标、刷碗、手机），让客户觉得这病是生活习惯造成的，必须得治。承诺“现场立马出效果”，建立高期待。
+## 18. 左右对比话术（反常识教学）
+【情境分支】如果 1：左边比右边严重（反常）。
+【必背话术】嗯，帅哥，你左边也用的多吗平时？你看你现在左边这一块儿，嗯，来一个右边感受一下。你现在左边的话，比右边还大。正常咱们右手用的多，你像吃饭啊，刷碗呀，拿东西呀，这些全部用的都是右手，对不对啊？
+【必背话术】正常的话，咱们。你看，我一个月做三四百个客户，大部分的人都是右边更严重。你看，你现在的话，是左边比右边还要严重，右边就已经算严重了。你左边一摸，比右边还要大，能感受到没有？这块儿你看旁边这没有对不对？你看，右边是这种小小的，会比左边小一点。你看，这这一块儿全部都是了。
+【情境分支】如果 2：右边比左边严重（正常）。
+【必背话术】左边就好的多，要小一些，还是有，你平时做手用的也多吗？你看，咱们结节的话，有的就是你用的多，总是搬东西呀，像那些搬运工啊，像跑步啊，它用的多，它会产生积液，会产生筋结，对不对？像你这种用的不多的，它也会长期保持一个姿势，你这个像总不动，一直在那儿待着，它也会产生结节。就平时有事儿没事儿，多活动一下。右边的话要严重的多。
+【教学解析】全覆盖逻辑：用的多（搬运工）会劳损，用的少（保持姿势）会淤堵。无论客户是哪种情况，逻辑闭环都是“你有结节，得治”。如果左边比右边重，用大数据（几百个客户）来强调他的特殊性和严重性。
+## 19. 肩颈总结与危机营销
+【动作】拨弄脊柱两边结节，推脊柱，捋到头。
+【必背话术】嗯，帅哥，你看，你现在主要的问题就是你这个结节又多又大又硬，而且的话就长在这个脊柱两边。你看，就这块儿感受到没有？对吧，像你这个结节，如果总是不处理，让它一直在这块儿的话，它还会越变越大。
+【必背话术】长期在你脊柱两边儿的话，压迫到你的脊柱就会你的脊柱就会出现突出、膨出、变形。你看你平时有没有就是头会昏的时候会是吧？那它长期压迫脊柱的话，还会导致脑供血不足。就会出现头昏、头沉啊，掉头发，白头发，晚上睡不好，这种都会有。
+【必背话术】有问题不怕啊，问题解决了就不是问题了，这些以后我给你打的时候当场都能看到效果的，转肩胛骨：你看，你现在这个脊柱两侧，这个筋结这么大，堵的这么凶，但是你肩胛骨肯定有问题。包括你刚刚像在背手啊，对不对？前面做动作的时候，你这个手又上不去，又下不来的。肩胛骨，我也帮你一起看一下。
+【教学解析】恐惧链条：结节 -> 变大 -> 压迫脊柱 -> 变形 -> 脑供血不足 -> 掉发/失眠。这是一个完整的病理恶化链条。把小结节关联到大脑和睡眠，客户会因为恐惧后果而重视。
+## 20. 肩胛骨诊断
+【动作】抬起右手背到身后最高处压住，用手臂窝怼客户手肘，另一手掰另一胳膊按3个痛点。
+【必背话术】帅哥你这个地方什么感觉，这块呢，这块是不是也有点。
+【动作】推肩胛骨第2遍，找咯噔处。
+【必背话术】哎呀，我的妈呀，帅哥感受到没有这块儿，这块儿，这块儿都是了你刚刚你那个肩胛那个这块儿斜方肌这块儿的时候，还是一小块儿一小块儿的。这块儿的话，是直接连成一片一片的感到到没有这块是这块儿都是。
+【必背话术】按按按哪儿哪儿堵，感受到没有你看你旁边没有问题的地方是没有问题的，对不对，你看一到这块儿，一大片连着都是。你这肩胛骨缝儿的话，还比你那个斜方肌还要严重，比这块儿的话还要严重一点。这块儿，它是一小块儿一小块儿的，这个是直接一大片一大片的。
+【教学解析】夸张对比：用“哎呀我的妈呀”表达震惊。对比斜方肌（小块）和肩胛骨（一大片），层层递进，让客户觉得问题越来越深，必须深层解决。
+## 21. 否定人工按摩（建立壁垒）
+【必背话术】帅哥，你平时有没有在外面做过按摩呀？
+【情境分支】如果 1：按过。
+【必背话术】嗯，感觉效果怎么样啊？是不是当时感觉按了还有点儿效？哎，过两天又难受了。你想一下，人手按摩的话，按轻了没有效果，按重了你又受不了，关键是人手按摩不解决问题，他不是把你这个地方按没，他是帮你把这一块儿都按的酸疼酸疼的。第二天都酸疼，对不对？所以，你就忽略了你那个地方难受。它是把你看你这块儿有一块儿结节，对不对？它往下推，就是推到别的地方去了。他没办法给你推没啊。
+【情境分支】如果 2：没按过。
+【必背话术】那给你感受一下人工按摩，你看我这么按你有感觉吗？是不是感觉轻飘飘的没感觉？所以按人工按摩按轻了你又没有效果，你看我按重了你受得了不受不了？对不对？对你来说也是伤害。
+【必背话术】那我们这个啊，机器人的话是完全不一样的，这个是国家运动员都在用的啊，做那个运动康复的嘛。我们机器人是透过皮和肉直达你的筋膜层，把你有结节有筋膜的地方现场给你打开打散啊，来的次数够的，过后它也是可以打没的。那我们这个的话，和打肾结石的机器一样的，它是可以把肾结石直接打没的。那我们这个频率比它低一点。
+【教学解析】降维打击：必须把人工按摩定义为“治标不治本”甚至“有害”（按重了受不了，推到别处去）。引入“肾结石机器”类比，是一个极强的视觉锚点——碎石能把石头打没，我们能把结节打没，逻辑满分。
+## 22. 手臂关联诊断
+【动作】按肩胛骨拨弄，准备转手。
+【必背话术】我跟你说，刚刚你肩胛骨这块儿，你看我现在摸的这块儿筋结这么多，这么大，对不对？而且背都有点儿增厚了。你带着手臂绝对都有问题。百分之百我跟你说，你之前你刚刚也说从外面按过摩按摩的时候，有没有人告诉你，你手臂肯定有问题。那手臂，我也帮你看一下。我跟你说，如果说你在外面去按这么多摸，他摸到你肩胛骨放这儿有问题没帮你把手的问题给你找的话，那水平也太次了，哈哈
+【动作】压肩胛骨，抓手腕转动。
+【必背话术】咱们这个手总活动。玩手机啊，拎东西啊，都在用，咱们这个手就和门的那个合页一样，你开开关关的多了，它那个合页就会生锈，对吧？那你得给它上润滑油啊。那咱们的手总用，这个关节腔里面就会产生积液，积液向上蔓延肩胛骨就会有问题，向下蔓延，你的手臂就有问题。刚刚帮你看了肩胛骨，现在帮你看下手臂。
+【动作】按大臂肌肉下推，找结节按。
+【必背话术】哥你看看这个地方，你是什么感觉呀，有点痛是不是，我摸一下你手啊，你看这个地方压迫到你的血管就是凉疼，压迫到你的神经就是麻疼。
+【动作】拨弄结节。
+【必背话术】你看这块儿就是结节，这个地方一会儿打的时候肯定会有点儿疼，像刚刚为啥摸到你肩胛骨说有问题的时候，你这个手臂绝对有问题。肩胛骨的问题，你这个手这儿要不解决的话，你再怎么按它都是没有用的，知道吧。
+【必背话术】但是你看我现在按到你手还没有抖，对不对？也没有麻。但是你像我昨天的那个客户。哎呀，手都抬不起来，一按就直哆嗦，打的时候一直噔噔噔噔的，对吧，就跟得了帕金森一样。你现在这个还好。那你如果长期不管它，这个筋结一直在这儿堵上，后面出现手木手抬不起来，这都很正常了。所以咱们一定现在不大的时候，趁早给他解决了啊。
+【教学解析】比喻与对比：“门合页生锈”比喻关节积液，通俗易懂。“帕金森”客户案例是反面教材，告诉客户虽然你现在没抖，但不管它，明天就是那样。最后一句“水平太次了”是踩竞争对手，确立自己的权威。
+# 第五章：手打（体验与实证）
+## 23. 手打前演示
+【动作】调参数，坐定，手上着手打头。
+【必背话术】美女/帅哥，你头可以抬起来看一下这个，这个是我们的机器人啊，一会儿它会发出一点哒哒哒哒哒的这个声音。这个是弹道 撞击会产生声波，可以把你这些有结节的地方给你打松打软，当场打出效果，就喝打肾结石的机器是一样的。
+【动作】打开机器，在自己手上打。
+【必背话术】说：你看这个大大大的声音，那是弹道撞击的声音，它并不是打在你身上的声音。哎，你看，当当当当当的对不对？这个是很安全的啊，除了我们的眼睛牙齿不打别的地方都可以打。
+【动作】隔着自己的手打在客户身上。
+【必背话术】来，给你也感受一下，是不是感觉穿透力很强，是隔着我的肉。直接，都穿到了你的手上。
+【动作】按自己的手。
+【必背话术】说：你看，我自己人工按的话，按到我的手上，你手上是不是没有感觉的？但你看，我们的这个机器人儿，是不是就是从我的手能够穿透到你的手上去？对不对？所以，它的作用的话，效果的话，是完完全全不一样的。然后我在你的手上试一下啊。
+【动作】直接打到客户手上。
+【必背话术】说：痛吗？帅哥，你看，咱们没有问题的地方，你看现在打到你手上是不痛的对不对？一会儿打到你的，刚刚有结节的地方，它会稍微有点儿痛啊，尤其是那个手上结节比较大啊，痛感会明显。但是，咱们坚持一下，因为毕竟咱们给咱们解决问题嘛，对不对？这个力道能接受吗？那我开始从你身上操作了啊。
+【教学解析】信任建立三步曲：打自己手：证明安全。隔手打客户：证明穿透力（核心卖点）。打客户好手：证明“痛是因为有病，不是因为机器暴力”，提前管理疼痛预期。
+## 24. 手打中（洗脑植入）
+【动作】打肩胛骨缝/斜方肌。
+【必背话术】说：这个感受到很强的穿透性，没有是不是感觉不是在皮上边儿？是不是打到里面去了？你看人工按摩的话，就是就是在你的皮和肉之间。我们的话是直接穿透你的皮和肉，直达你的筋膜层啊。一会儿你感受一下啊，我这个地方打个。四五百发你这个地方，哎，就会感觉能打松打软了啊，一会儿给你看看。
+【必背话术】说：你看人工，而且人工按摩，你看我现在用手给你按一秒，最多使劲儿使劲儿快一秒，最多才一两下对不对，那我们人工刚刚再搭一下啊，搭一下的话就是一秒的话是16下。我们按半个小时的话，就相当于人工给你按8个小时啊。就是人工按8个小时的效果，还不如我们这个按半个小时的效果好。
+【动作】对比。
+【必背话术】说：你看，这个地方是不是。现场一下就比旁边软了，是不是是不是很软？不像刚刚那么硬了吧？
+【动作】打手臂。
+【必背话术】帅哥，我开始给你打你的那个手臂了啊，肯定多少会有点儿疼，因为你平时没注意这个地方，嗯，完全没有按过。现在打的话，肯定会疼。但是咱们来就是为了解决你的问题的对不对？然后，你稍微忍一下。嗯，你看我现在打上你的这个手是啥感觉？会有麻疼的感觉吗？嗯，没事儿，坚持一下啊，再有个20来秒，一分钟就会缓解很多。
+【教学解析】数据化效率：不断重复“一秒16下”、“半小时等于8小时”。这是将机器的高效率具象化。打痛点时，给予时间预期（再有20秒），能极大增加客户的耐受度。
+## 25. 总结对比（视觉与触觉双重验证）
+【动作】按压打了和没有打的地方。
+【必背话术】说：你看这边儿的话，我给你打完了。你看现在是不是可以像揉面一样揉开了这个地方很松很软了，对不对你看咯楞咯楞的地方，是不是现在也比刚刚好多了？你看这边还没有疏通，是不是这一块儿还是很硬，对吧。
+【动作】抬着2个手，左边用力往上抬，然后右边。
+【必背话术】说：你那个帅哥，你那个左手还能再往上抬吗？没法儿再抬了是吧？再抬你看你人手就要翻了，对不对你那右边的话，我们刚刚疏通了，再来抬一下你的右手。右手还能再上吗？也不能了是吧，你可以看一下帅哥，你抬头可以看一下你的右手，平时你的使用频率是你左手的10倍，但是你看。你刚刚我跟你疏通了一下，你看你的右胳膊至少比你左胳膊高出了一拳，对不对？两个两边儿都到极限了对不对？都没法儿再往上拿了是吧。帅哥你看感觉效果怎么样
+【动作】捋着两个手往前。
+【必背话术】说：你看我我两边用得劲儿是一样大的哈，你看这是疏通完的对不对？疏通完的你看它多了一个手指头，就是因为你筋软了，你手都长了，感觉效果怎么样
+【教学解析】铁证如山：“高出一拳”、“多了一个手指头”。这是无法辩驳的视觉证据。手变长是因为筋膜松解了，这个视觉冲击力极强，此时问“效果怎么样”，客户只能回答好。
+# 第六章：机打与热疗（方案定制）
+## 26. 机打与个性化方案
+【动作】调机器。
+【必背话术】说：好嘞，那我手打完了我现在开始用机器给你打啊。你看，正常在人工外面按摩的话，就是你哪儿疼，他给你打哪儿，他都问你哪儿不得劲儿，对不对？我们这个的话，就刚刚通过我手诊给你找出问题过后，我们都是通过调机器，是每个人生成的方案全部都是不一样的。好，然后我现在开始给您操作。
+【教学解析】差异化定位：人工是“哪疼按哪”（被动），我们是“手诊找问题+生成方案”（主动、科技）。强调方案的唯一性，提升价值感。
+## 27. 热疗原理（微波炉理论）
+【必背话术】说：帅哥，你之前做过那个艾灸吗？你看艾灸的话，它是先烤皮再烤肉，对不对？艾灸，它是先烤皮再烤肉，皮都烤熟了，里面还是冷的。艾灸热量它没办法进去，我们这个热量，它相当于微波炉，是让你自身发热。是里面发热。那我们这个的话，是内源热能，它就相当于微波炉，让你自身发热，让你里面发热。而且，你看那个艾灸的话，是你烤的时候它热，你不烤它就不热。这个的话，就是你回去五六个小时，你都还是热的
+【必背话术】说：哎，帅哥开始热了没有？你看为什么小孩子他的温度就高，对不对？因为咱们人体啊，温度每高一度，你的免疫力就可以提升5~8倍。新陈代谢的话，能上升，就是每提高一度，能提升22%。
+【教学解析】通俗比喻：用“微波炉”vs“烤肉”来解释内源热和外源热的区别，秒懂。引用免疫力提升的数据（5-8倍），为热疗赋予了健康养生的高级价值。
+# 第七章：转卡与成交（闭环）
+## 28. 转卡话术
+【必背话术】说：你看，刚刚咱们打的话，就是哒哒哒打给他打松打软，对不对？现在为啥做热疗啊？就是要让他给你代谢出体外。你看这块儿是不是完完全就软软的了？哎，你感觉效果怎么样啊？还行是吧？
+【必背话术】确实是你看一个的话，是刚刚你特别硬的地方，他都给你打软了对吧？再有一个的话，你看你手打完过后，立马就是抬的更高了。你的淤堵也好啊，你的经结也好啊，都是因为你常年日积月累10年20年形成的，对不对，它不可能说今天啊，我这一个小时就立马能给你解决了，包括就像我自己跟你说，我说一次就能给你解决掉，你也不相信，他也不可能。
+【必背话术】我们只能说，今天立马能让你看到效果。那你这个情况的话要好一点，四五次的话就能好个差不多。你看上午那个北戴河的那个康复中心的那个主任，做了6次了他就是开了一次10次的卡。因为他在北戴河，因为整个秦皇岛只有两家能做嘛，一个是我们这儿，一个是北戴河的那个康复主任姓张啊。然后他为什么来我们这儿？就他那个地方就算报销完社保还得200多一次，不合适，就直接在我们这儿开的。
+【必背话术】那像你这个问题啊，也好解决啊。4。5次的话，就能啊，好的个差不多。到时候你还是接着这个时间5天左右来一次，你这种硬的，有筋节的都可以打松打散打软，只要你来的次数够，打的发数够，最后都可以配合着我们这个热疗，代谢出体外的。
+【教学解析】成交三部曲：承认现实：承认一次好不了，降低客户对“忽悠”的警惕。设定目标：给出具体的“四五次”预期，目标可及，压力小。故事证言：引用“康复中心主任”也来我们这办卡的故事，利用权威背书（连医生都来）和性价比（比社保报销还划算）来促单。
+# 附录：核心问答话术（必背）
+## 1. 关于疼痛
+【必背话术】痛则不通。它只有在你伤的地方它才会出现疼痛，要不然的话你就正常那个你那么大没有问题点，它不会疼的。这个机器人对疼痛的缓解是立竿见影的。
+## 2. 关于原理
+【必背话术】1985年中科院和北医大研究的第一台碎石机器，85年之前只能手术。2000年，中国就允许治疗上面去运用。你现在的肩颈痛，手臂痛，腰痛啊这些都是可以的。
+## 3. 关于价格/医院
+【必背话术】我们的机器人在一二线医院都有的，都是按照发数收钱的，我们操作下来都是1万多发，报销完也得5，6百啊。
+## 4. 为什么身体最怕淤堵？
+【必背话术】身体最害怕啥啊，针对你这种长时间形成的，身体最怕的就是淤堵，硬结，长东西。导致气血不通。你哪个部位不靠血液滋养，啊对吧？这个气血不足的问题会很严重。
+【教学解析】异议处理核心：所有回答都要围绕“科技”、“性价比（比医院便宜）”、“效果（碎石原理）”来展开。痛是因为通，不通就会生病，逻辑要坚定。
+`;
+ 
+// Add method to format context text specifically
+const formatContextText = (text) => {
+    if (!text) return '';
+    // Highlight text between 【 】 or starting with , 心法, 目的, 原理
+    return text
+        .replace(/【/g, '<br><span class="principle-text">【')
+        .replace(/】/g, '】</span>')
+        .replace(/(|心法|目的|原理|话术心机)/g, '<span class="font-bold">$1</span>');
+};
+ 
+const NodeItem = {
+    name: 'NodeItem',
+    template: '#node-item-template',
+    props: {
+        node: Object,
+        level: Number,
+        dark: Boolean
+    },
+    setup(props, { emit }) {
+        const expanded = ref(false); 
+        if (props.level < 2) expanded.value = true;
+ 
+        const isHeader = computed(() => props.node.type === 'header');
+ 
+        // REFACTOR: Use injected progress data instead of localStorage directly for reactivity
+        const progressData = inject('progressData');
+        const passCount = computed(() => {
+            return progressData[props.node.id] || 0;
+        });
+ 
+        const numberedPart = computed(() => {
+            if (!isHeader.value) return '';
+            return props.node.numbering;
+        });
+          
+        const textPart = computed(() => {
+            if (!isHeader.value) return props.node.content;
+            return props.node.content;
+        });
+ 
+        const nodeClass = computed(() => {
+            if (isHeader.value) {
+                // Header Styles
+                if (props.dark) {
+                    if (props.level === 1) return 'bg-white/10 shadow-md mb-2 pb-2 rounded-lg'; // H1
+                    if (props.level === 2) return 'bg-transparent mb-1 pt-2'; // H2
+                    if (props.level === 3) return 'bg-transparent mb-0.5 pt-1'; // H3
+                    return 'bg-transparent pt-1'; // H4
+                } else {
+                    if (props.level === 1) return 'bg-masai-primary text-white shadow-md mb-2 pb-2 rounded-lg'; // L1 Light
+                    if (props.level === 2) return 'bg-transparent mb-1 pt-2'; // L2
+                    if (props.level === 3) return 'bg-transparent mb-0.5 pt-1'; // L3
+                    return 'bg-transparent pt-1'; // L4
+                }
+            }
+              
+            // Default card style for container nodes
+            return 'bg-white border border-slate-200 shadow-sm rounded-lg mb-2 transition-all';
+        });
+ 
+        function handleClick() {
+            if (isHeader.value) {
+                expanded.value = !expanded.value;
+            } else if (props.node.type === 'testable') {
+                emit('start-test', props.node);
+            }
+        }
+ 
+        return { expanded, isHeader, passCount, nodeClass, handleClick, numberedPart, textPart, formatContextText };
+    }
+};
+ 
+// Levenshtein distance for fallback/robustness (Optimized Space Complexity O(min(m,n)))
+function levenshtein(a, b) {
+    if (a.length === 0) return b.length;
+    if (b.length === 0) return a.length;
+    const matrix = [];
+    for (let i = 0; i <= b.length; i++) matrix[i] = [i];
+    for (let j = 0; j <= a.length; j++) matrix[0][j] = j;
+    for (let i = 1; i <= b.length; i++) {
+        for (let j = 1; j <= a.length; j++) {
+            if (b.charAt(i - 1) == a.charAt(j - 1)) matrix[i][j] = matrix[i - 1][j - 1];
+            else matrix[i][j] = Math.min(matrix[i - 1][j - 1] + 1, Math.min(matrix[i][j - 1] + 1, matrix[i - 1][j] + 1));
+        }
+    }
+    return matrix[b.length][a.length];
+}
+
+function chunkString(text, maxLength = 60) {
+    if (text.length <= maxLength) return [text];
+    const rawSentences = text.match(/[^。？！，；,;]+[。？！，；,;]*|[^。？！，；,;]+$/g) || [text];
+    const chunks = [];
+    let currentChunk = "";
+    for (const sentence of rawSentences) {
+        if (currentChunk.length + sentence.length > maxLength && currentChunk.length > 0) {
+            chunks.push(currentChunk);
+            currentChunk = sentence;
+        } else {
+            currentChunk += sentence;
+        }
+    }
+    if (currentChunk) chunks.push(currentChunk);
+    return chunks;
+}
+ 
+createApp({
+    components: { NodeItem },
+    setup() {
+        const parsedData = ref([]);
+        const currentUser = ref(localStorage.getItem('mz_current_user') || null);
+        const inputVipCode = ref('');
+        const loginError = ref('');
+        const showBackup = ref(false);
+        const backupData = ref('');
+        const isDarkMode = ref(false); 
+        const validAccounts = ref([]); 
+          
+        const currentTestNode = ref(null);
+        const isRecording = ref(false);
+        const isAnalyzing = ref(false); 
+        const isRevealed = ref(true); // Default to true (Show text)
+        const lastResult = ref(null);
+        const recognition = ref(null);
+        const showWeChatGuide = ref(false); // WeChat Guide State
+        const showBrowserGuide = ref(false); // New Browser Guide State
+        const showSettings = ref(false); // Settings Modal State
+        const isTextMode = ref(localStorage.getItem('mz_text_mode') === 'true'); // Text Mode State
+        const filterMode = ref('all'); // 'all', '0', '1-4', '5'
+        const isAiLoading = ref(false);
+        const aiStatus = ref('idle'); // idle, loading, ready, error
+        const nlpLoadProgress = ref(0);
+        const asrLoadProgress = ref(0);
+        const hasAsrSupport = ref(false);
+        
+        // Fix: Make browserName reactive
+        const browserName = ref('');
+          
+        const totalTestableItems = ref(0);
+        const totalMastered = ref(0);
+        const daysRemaining = ref(0);
+          
+        // REACTIVE PROGRESS STORE
+        const progressData = reactive({});
+        provide('progressData', progressData); // Provide to all children
+ 
+        let recordingStartTime = 0;
+        let hasRecognitionResult = false;
+        let finalTranscript = '';
+        let interimTranscript = '';
+        let recognitionInitialized = false;
+ 
+        // System Check Logic
+        const systemErrors = reactive({
+            browser: null,
+            network: null,
+            permission: null
+        });
+ 
+        const activeSystemError = computed(() => {
+            if (systemErrors.browser) return { type: 'error', msg: systemErrors.browser, icon: 'fa-triangle-exclamation' };
+            if (systemErrors.network) return { type: 'error', msg: systemErrors.network, icon: 'fa-wifi' };
+            if (systemErrors.permission) return { 
+                type: 'warning', 
+                msg: systemErrors.permission, 
+                icon: 'fa-microphone-slash',
+                action: requestMicPermission,
+                actionLabel: '立即开启'
+            };
+            return null;
+        });
+ 
+        const hasSystemErrors = computed(() => !!activeSystemError.value);
+ 
+        const isWeChat = /MicroMessenger/i.test(navigator.userAgent);
+        
+        // Browser Detection for China Android
+        const checkChineseBrowser = () => {
+             const ua = navigator.userAgent.toLowerCase();
+             // Check if it's a known problematic browser engine without SpeechRecognition
+             const isUC = ua.includes('ucbrowser');
+             const isQQ = ua.includes('mqqbrowser');
+             const isBaidu = ua.includes('baiduboxapp');
+             const isQuark = ua.includes('quark');
+             const isSogou = ua.includes('metasr'); // 360/Sogou often use similar UA tokens
+             const is360 = ua.includes('360 aphone');
+             const isHuawei = ua.includes('huaweibrowser');
+             const isMi = ua.includes('miuibrowser');
+             const isOppo = ua.includes('heytapbrowser');
+             const isVivo = ua.includes('vivobrowser');
+             
+             const hasAPI = ('webkitSpeechRecognition' in window) || ('SpeechRecognition' in window);
+             hasAsrSupport.value = hasAPI;
+
+             // Trigger special guide if popular CN browser and NO API
+             if (!hasAPI && (isUC || isQQ || isBaidu || isQuark || isSogou || is360)) {
+                 showBrowserGuide.value = true;
+                 
+                 let detectedName = "当前浏览器";
+                 if (isUC) detectedName = "UC浏览器";
+                 else if (isQQ) detectedName = "QQ浏览器";
+                 else if (isBaidu) detectedName = "百度APP";
+                 else if (isQuark) detectedName = "夸克浏览器";
+                 
+                 // Fix: Assign to reactive variable
+                 browserName.value = detectedName;
+                 
+                 systemErrors.browser = `${detectedName}暂不支持语音识别，请使用系统自带浏览器或Chrome/Edge访问。`;
+             }
+        };
+ 
+        const checkBrowser = () => {
+            if (isWeChat) {
+                // systemErrors.browser = "微信内无法录音，请点击右上角在浏览器打开。";
+                showWeChatGuide.value = true;
+                return;
+            }
+            // HTTPS Check (Crucial for Chrome/Safari)
+            if (window.location.hostname !== 'localhost' && window.location.protocol !== 'https:') {
+                systemErrors.browser = "语音功能受限：当前非 HTTPS 安全连接，请使用 https:// 访问。";
+                return;
+            }
+             
+            checkChineseBrowser();
+        };
+ 
+        const checkNetwork = () => {
+            if (!navigator.onLine) {
+                systemErrors.network = "网络已断开，语音功能暂停使用。";
+            } else {
+                systemErrors.network = null;
+            }
+        };
+ 
+        const requestMicPermission = async () => {
+            if (isWeChat) {
+                showWeChatGuide.value = true;
+                return false;
+            }
+            try {
+                // Request stream to trigger prompt
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                // If successful, close immediatey
+                stream.getTracks().forEach(track => track.stop());
+                systemErrors.permission = null;
+                // Initialize singleton here if not already done
+                if (!recognitionInitialized) initRecognitionSingleton();
+                return true;
+            } catch (err) {
+                if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+                    systemErrors.permission = "麦克风权限被拒绝，请在浏览器设置中开启。";
+                } else if (err.name === 'NotFoundError') {
+                    systemErrors.permission = "未检测到麦克风设备。";
+                } else {
+                    systemErrors.permission = "麦克风访问失败: " + err.message;
+                }
+                return false;
+            }
+        };
+ 
+        const checkPermissionStatus = async () => {
+            if (isWeChat) return; // Skip in WeChat as it's unreliable/unsupported for native API
+             
+            if (navigator.permissions && navigator.permissions.query) {
+                try {
+                    const status = await navigator.permissions.query({ name: 'microphone' });
+                    if (status.state === 'denied') {
+                        systemErrors.permission = "麦克风权限已被禁止，请前往设置开启。";
+                    } else if (status.state === 'granted') {
+                        systemErrors.permission = null;
+                        // Pre-init singleton if granted
+                        if (!recognitionInitialized) initRecognitionSingleton();
+                    }
+                    // 'prompt' state we ignore for now until user interacts
+                } catch(e) {
+                    // Ignore permission query errors (some browsers don't support 'microphone' in query)
+                }
+            }
+        };
+ 
+        // --- SINGLETON RECOGNITION INIT ---
+        function initRecognitionSingleton() {
+            if (recognitionInitialized) return;
+             
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            
+            // SIMULATE ASR MODEL LOADING (For UI Consistency) - This simulates "Connecting to Speech Engine"
+            let progress = 0;
+            const interval = setInterval(() => {
+                progress += 5;
+                asrLoadProgress.value = progress;
+                if (progress >= 100) {
+                    clearInterval(interval);
+                }
+            }, 50); // Faster simulation
+
+            if (!SpeechRecognition) {
+                hasAsrSupport.value = false;
+                return;
+            }
+            
+            hasAsrSupport.value = true;
+ 
+            try {
+                const r = new SpeechRecognition();
+                r.lang = 'zh-CN';
+                r.continuous = true; // Use continuous to avoid auto-stop on silence
+                r.interimResults = true;
+                r.maxAlternatives = 1;
+                 
+                r.onstart = () => { 
+                    isRecording.value = true; 
+                    // FIX: Reset start time when actual recording starts
+                    recordingStartTime = Date.now();
+                    isRevealed.value = false; // Ensure mask is applied when recording starts
+                };
+                r.onend = () => { 
+                    // If we stopped intentionally, check for results
+                    if (isAnalyzing.value && !hasRecognitionResult) {
+                          // Use whatever text we captured (Final > Interim)
+                          const textToUse = finalTranscript || interimTranscript;
+                          
+                          if (textToUse && textToUse.trim()) {
+                              hasRecognitionResult = true;
+                              grade(textToUse);
+                          } else {
+                              lastResult.value = {
+                                  success: false,
+                                  accuracy: 0,
+                                  msg: '未听到声音',
+                                  icon: '😢'
+                              };
+                              isRevealed.value = false; // Ensure result overlay is visible (opaque)
+                          }
+                          isAnalyzing.value = false;
+                          isRecording.value = false;
+                    } else if (!isAnalyzing.value) {
+                          // Normal stop
+                          isRecording.value = false;
+                    } else if (isAnalyzing.value && hasRecognitionResult) {
+                        // Ended with result, cleanup
+                        isAnalyzing.value = false;
+                        isRecording.value = false;
+                    }
+                };
+                 
+                r.onerror = (event) => {
+                    // Ignore no-speech if user just started holding
+                    if (event.error === 'no-speech') {
+                          // do nothing, let user speak
+                          return; 
+                    }
+                     
+                    if (event.error !== 'aborted') {
+                         console.log("Rec Error: ", event.error);
+                         // Optional: show toast only for critical errors
+                    }
+                    if(isRecording.value) {
+                       // r.stop(); // Try to graceful stop
+                    }
+                };
+                 
+                r.onresult = (event) => {
+                    interimTranscript = '';
+                    // Re-build transcript
+                    for (let i = event.resultIndex; i < event.results.length; ++i) {
+                        if (event.results[i].isFinal) {
+                            finalTranscript += event.results[i][0].transcript;
+                        } else {
+                            interimTranscript += event.results[i][0].transcript;
+                        }
+                    }
+                };
+                 
+                recognition.value = r;
+                recognitionInitialized = true;
+            } catch(e) {
+                console.error("Init Rec Error", e);
+            }
+        }
+ 
+        function loadProgress() {
+             if (!currentUser.value) return;
+             const key = `mz_progress_${currentUser.value}`;
+             try {
+                 const data = JSON.parse(localStorage.getItem(key) || '{}');
+                 // Update reactive object
+                 Object.keys(progressData).forEach(key => delete progressData[key]); // clear
+                 Object.assign(progressData, data);
+             } catch(e) {
+                 console.error("Load progress error", e);
+             }
+        }
+ 
+        function generateValidAccounts() {
+            // Full list compressed for efficiency
+            const raw = `682910 048231 951743 283940 192837 564738 029384 102938 475629 384756 928374 102983 475820 394857 203948 576820 102394 485720 392847 561029 384729 102934 847562 930128 475638 291038 475829 102384 574829 301928 485739 201928 374859 201938 475820 192038 475829 102938 475620 394857 562039 485720 192837 465738 291029 384756 201938 475829 102394 857463 201928 374658 291038 475829 102938 475620 394857 201928 384756 102938 475829 201938 475629 102938 475820 394857 201928 374859 102938 475620 394857 201938 475829 102938 475620 394857 201928 374859 102938 475620 182736 940281 736452 109283 475610 293847 561029 384756 201938 475829 574839 201928 384756 102938 475820 394857 201928 374859 102938 475620 092834 123098 456789 098765 123456 654321 112233 445566 778899 001122 837465 192038 475629 102938 475820 394857 201928 374859 102938 475620 394857 201938 475829 102938 475620 394857 201928 374859 102938 102934 584732 192834 756473 291023 847564 201923 847563 291028 475638 592837 102938 475629 102938 475820 394857 201928 374859 102938 475620 384756 201938 475829 102938 475620 394857 201928 374859 102938 475620 485920 192837 465738 291029 384756 201938 475829 102394 857463 201928 374658 291038 475829 102938 475620 394857 201928 384756 102938 475829 849201 384756 201938 475829 102938 475620 394857 201928 374859 102938 475620 394857 201938 475829 102938 475620 394857 201928 374859 102938 293847 561029 384756 201938 475829 102938 475620 394857 201928 374859 574829 301928 485739 201928 374859 201938 475820 192038 475829 102938 827364 519203 847562 910293 847563 920192 837465 102938 475629 102938 203948 576820 102394 485720 392847 561029 384729 102934 847562 930128 475638 291038 475829 102384 574829 301928 485739 201928 374859 201938 928301 475629 102938 475820 394857 201928 374859 102938 475620 394857 201938 475829 102938 475620 394857 201928 374859 102938 475620 394857 384756 201938 475829 102938 475620 394857 201928 374859 102938 475620 592018 384756 201938 475829 102938 475620 394857 201928 374859 102938 475620 394857 201938 475829 102938 475620 394857 201928 374859 102938 192837 465738 291029 384756 201938 475829 102394 857463 201928 374658 657483 920193 847562 910293 847563 920192 837465 102938 475629 102938 102934 847562 930128 475638 291038 475829 102384 574829 301928 485739 475820 192038 475829 102938 475620 394857 562039 485720 192837 465738 291029 384756 201938 475829 102394 857463 201928 374658 291038 475829 102938 475620 394857 201928 384756 102938 475829 201938 475629 102938 475820 394857 201928 374859 102938 475620 394857 201938 475829 102938 827192 837465 102938 475629 102938 475820 394857 `;
+            validAccounts.value = raw.trim().split(/\s+/);
+            localStorage.setItem('mz_valid_accounts', JSON.stringify(validAccounts.value));
+        }
+          
+        const showAdminPanel = ref(false);
+        const adminTapCount = ref(0);
+        function handleAdminTap() {
+            adminTapCount.value++;
+            if (adminTapCount.value >= 3) {
+                openAdminAuth();
+                adminTapCount.value = 0;
+            }
+        }
+ 
+        function openAdminAuth() {
+            const pwd = prompt("请输入管理员密码：");
+            if(pwd === 'guangqikeji') {
+                showAdminPanel.value = true;
+            }
+        }
+          
+        const allValidCodes = computed(() => validAccounts.value.join('\n'));
+        const resetTargetCode = ref('');
+ 
+        // Admin Roster Logic
+        const adminImportData = ref('');
+        const adminRoster = ref([]);
+          
+        function loadAdminRoster() {
+            const saved = localStorage.getItem('mz_admin_roster');
+            if (saved) adminRoster.value = JSON.parse(saved);
+        }
+ 
+        function adminParseStudentData() {
+            try {
+                const encoded = adminImportData.value.trim();
+                if (!encoded) return;
+                  
+                const jsonStr = decodeURIComponent(escape(atob(encoded)));
+                const payload = JSON.parse(jsonStr);
+                  
+                // Calculate progress
+                const data = payload.data;
+                let mastered = 0;
+                let total = totalTestableItems.value || 1; // avoid div by zero if not loaded yet
+                  
+                for (const id in data) {
+                    if (data[id] >= 5) mastered++;
+                }
+                  
+                // If total is 0 (admin didn't load content yet), use a rough estimate or 1
+                const progress = Math.floor((mastered / (totalTestableItems.value || 140)) * 100); 
+ 
+                // Check if user exists
+                const existingIdx = adminRoster.value.findIndex(s => s.user === payload.user);
+                const studentRecord = {
+                    user: payload.user,
+                    progress: progress,
+                    date: payload.date || new Date().toISOString(),
+                    rawData: payload.data
+                };
+ 
+                if (existingIdx >= 0) {
+                    adminRoster.value[existingIdx] = studentRecord;
+                } else {
+                    adminRoster.value.push(studentRecord);
+                }
+                  
+                localStorage.setItem('mz_admin_roster', JSON.stringify(adminRoster.value));
+                adminImportData.value = '';
+                alert(`学员 ${payload.user} 数据已导入！`);
+            } catch (e) {
+                alert('数据解析失败，请确认这是有效的备份乱码。');
+                console.error(e);
+            }
+        }
+ 
+        function removeStudent(idx) {
+            if(confirm('确定移除该学员记录吗？')) {
+                adminRoster.value.splice(idx, 1);
+                localStorage.setItem('mz_admin_roster', JSON.stringify(adminRoster.value));
+            }
+        }
+ 
+        function copyAllCodes() {
+            navigator.clipboard.writeText(allValidCodes.value).then(() => alert("已复制 1000 个账号到剪贴板"));
+        }
+ 
+        function resetCodeStatus() {
+            const target = resetTargetCode.value.trim();
+            if (validAccounts.value.includes(target)) {
+                 localStorage.removeItem(`mz_login_date_${target}`);
+                 alert(`账号 ${target} 状态已重置`);
+            } else {
+                alert("无效账号");
+            }
+        }
+ 
+        function chunkString(text, maxLength = 120) {
+            if (text.length <= maxLength) return [text];
+            const rawSentences = text.match(/[^。？！，；,;]+[。？！，；,;]*|[^。？！，；,;]+$/g) || [text];
+            const chunks = [];
+            let currentChunk = "";
+            for (const sentence of rawSentences) {
+                if (currentChunk.length + sentence.length > maxLength && currentChunk.length > 0) {
+                    chunks.push(currentChunk);
+                    currentChunk = sentence;
+                } else {
+                    currentChunk += sentence;
+                }
+            }
+            if (currentChunk) chunks.push(currentChunk);
+            return chunks;
+        }
+ 
+        function checkLoginValidity() {
+             const code = currentUser.value;
+             if (!code) return;
+ 
+             // 强制校验：如果缓存的账号不在有效列表中（例如被删除了，或者之前是空字符串），强制登出
+             if (!validAccounts.value.includes(code)) {
+                 logout();
+                 return;
+             }
+ 
+             const loginDateStr = localStorage.getItem(`mz_login_date_${code}`);
+             if (loginDateStr) {
+                 const loginDate = new Date(loginDateStr);
+                 const now = new Date();
+                 const diffTime = Math.abs(now - loginDate);
+                 const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
+                 
+                 if (diffDays > 30) {
+                     alert("账号已过期，请联系管理员续费");
+                     logout();
+                 } else {
+                     daysRemaining.value = 30 - diffDays;
+                 }
+             } else {
+                 localStorage.setItem(`mz_login_date_${code}`, new Date().toISOString());
+                 daysRemaining.value = 30;
+             }
+        }
+ 
+        function login() {
+            const code = inputVipCode.value.trim();
+             
+            if (!code) {
+                loginError.value = '请输入授权码';
+                return;
+            }
+
+            if (validAccounts.value.includes(code)) {
+                const loginDateStr = localStorage.getItem(`mz_login_date_${code}`);
+                if (loginDateStr) {
+                    const loginDate = new Date(loginDateStr);
+                    const now = new Date();
+                    const diffTime = Math.abs(now - loginDate);
+                    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
+                    if (diffDays > 30) {
+                        loginError.value = '账号已过期 (30天限制)';
+                        return;
+                    }
+                } else {
+                    localStorage.setItem(`mz_login_date_${code}`, new Date().toISOString());
+                }
+                localStorage.setItem('mz_current_user', code);
+                currentUser.value = code;
+                loginError.value = '';
+                checkLoginValidity();
+                updateStats();
+                if (!isWeChat) initRecognitionSingleton();
+                
+                // Silent Load AI immediately after mounted if logged in
+                SemanticScorer.init().then(() => {
+                    aiStatus.value = 'ready';
+                    // Update NLP progress for UI
+                    const nlpInterval = setInterval(() => {
+                        nlpLoadProgress.value += 10;
+                        if(nlpLoadProgress.value >= 100) clearInterval(nlpInterval);
+                    }, 50);
+                }).catch(() => {
+                    aiStatus.value = 'error';
+                });
+            } else {
+                loginError.value = '无效的激活码';
+            }
+        }
+ 
+        function logout() {
+            localStorage.removeItem('mz_current_user');
+            currentUser.value = null;
+            inputVipCode.value = '';
+        }
+ 
+        function updateStats() {
+            if (!currentUser.value) return;
+            const key = `mz_progress_${currentUser.value}`;
+            const data = JSON.parse(localStorage.getItem(key) || '{}');
+            let mastered = 0;
+            for (const id in data) {
+                if (data[id] >= 5) mastered++;
+            }
+            totalMastered.value = Math.min(mastered, totalTestableItems.value);
+        }
+ 
+        const progressPercentage = computed(() => {
+            if (totalTestableItems.value === 0) return 0;
+            return Math.floor((totalMastered.value / totalTestableItems.value) * 100);
+        });
+ 
+        // Filter Logic
+        const filteredData = computed(() => {
+            if (filterMode.value === 'all') return parsedData.value;
+             
+            const filterNode = (nodes) => {
+                return nodes.reduce((acc, node) => {
+                    const passCount = getPassCount(node.id);
+                    let matches = false;
+                      
+                    if (node.type === 'testable') {
+                        if (filterMode.value === '0') matches = passCount === 0;
+                        else if (filterMode.value === '1-4') matches = passCount > 0 && passCount < 5;
+                        else if (filterMode.value === '5') matches = passCount >= 5;
+                    }
+ 
+                    // If node has children, check them recursively
+                    let filteredChildren = [];
+                    if (node.children && node.children.length > 0) {
+                        filteredChildren = filterNode(node.children);
+                    }
+ 
+                    // Keep node if it matches OR has matching children OR is a header/context (for structure)
+                    // But we want to filter OUT headers that have no matching children
+                    if (matches || filteredChildren.length > 0) {
+                        // Clone node to avoid mutating original structure display
+                        const newNode = { ...node, children: filteredChildren };
+                        acc.push(newNode);
+                    }
+                      
+                    return acc;
+                }, []);
+            };
+             
+            return filterNode(parsedData.value);
+        });
+ 
+        function openTestModal(node) {
+            currentTestNode.value = node;
+            isRevealed.value = true; // Default to true (Show text)
+            lastResult.value = null;
+            isRecording.value = false;
+            isAnalyzing.value = false; 
+            
+            // 预加载 AI 模型
+            if (!SemanticScorer.extractor && !SemanticScorer.isLoading) {
+                isAiLoading.value = true;
+                SemanticScorer.init().then(() => {
+                    isAiLoading.value = false;
+                });
+            }
+        }
+ 
+        function closeTestModal() {
+            currentTestNode.value = null;
+            stopRecording();
+            window.speechSynthesis.cancel();
+        }
+ 
+        function toggleReveal() {
+            isRevealed.value = !isRevealed.value;
+            window.speechSynthesis.cancel();
+        }
+          
+        function resetTestState() {
+             isRevealed.value = false;
+             lastResult.value = null;
+             isRecording.value = false;
+             isAnalyzing.value = false; // Reset analyzing state
+             window.speechSynthesis.cancel();
+        }
+ 
+        function getPassCount(id) {
+            // FIX: Use reactive progressData instead of localStorage
+            return progressData[id] || 0;
+        }
+ 
+        function toggleRecording() {
+            if (isRecording.value) {
+                stopRecording();
+            } else {
+                startRecording();
+            }
+        }
+ 
+        function startRecording() {
+            window.speechSynthesis.cancel();
+              
+            // Auto-reset result on new recording attempt
+            lastResult.value = null;
+            isRevealed.value = false; // Ensures mask is on
+ 
+            if (isTextMode.value) {
+                isRecording.value = true;
+                return;
+            }
+ 
+            if (isWeChat) {
+                showWeChatGuide.value = true;
+                return;
+            }
+ 
+            if (window.location.hostname !== 'localhost' && window.location.protocol !== 'https:') {
+                alert('系统检测到非安全连接 (HTTP)。\n\nSafari 和 Chrome 强制要求语音识别必须在 HTTPS 环境下运行。\n\n请检查网址是否以 https:// 开头。');
+                return;
+            }
+ 
+            if (!recognition.value) {
+                initRecognitionSingleton();
+            }
+              
+            if (recognition.value) {
+                try {
+                    finalTranscript = '';
+                    interimTranscript = '';
+                    hasRecognitionResult = false;
+                    isAnalyzing.value = false;
+                      
+                    // FIX: Reset start time when actual recording starts
+                    recordingStartTime = Date.now();
+                      
+                    recognition.value.start();
+                } catch(e) {
+                    console.error("Start Error (maybe already started)", e);
+                    isRecording.value = true;
+                }
+            } else {
+                alert('无法启动录音，请检查浏览器兼容性。');
+            }
+        }
+          
+        function cancelRecording() {
+             if (recognition.value) {
+                 try { recognition.value.abort(); } catch(e){}
+                 isRecording.value = false;
+                 isAnalyzing.value = false;
+             }
+        }
+ 
+        function stopRecording() {
+            if (isTextMode.value) {
+                isRecording.value = false;
+                isRevealed.value = true;
+                lastResult.value = {
+                    success: false, 
+                    accuracy: undefined, 
+                    msg: '请自测背诵结果',
+                    icon: '👀'
+                };
+                return;
+            }
+ 
+            if (Date.now() - recordingStartTime < 800) {
+                isRecording.value = false;
+                if (recognition.value) recognition.value.abort();
+                return;
+            }
+ 
+            if (recognition.value) {
+                // Set state to analyzing to show UI spinner
+                isRecording.value = false;
+                isAnalyzing.value = true;
+                 
+                try {
+                    // STOP tells the browser we are done talking, process what you have.
+                    // This triggers onresult (potentially) and then onend.
+                    recognition.value.stop();
+                } catch (e) {
+                    console.error("Stop error", e);
+                    isRecording.value = false;
+                    isAnalyzing.value = false;
+                }
+                 
+                // Fallback: Force end if no result comes back in 1.5s
+                setTimeout(() => {
+                    if (isAnalyzing.value) {
+                          // Manually trigger end logic if browser hangs
+                          if (finalTranscript || interimTranscript) {
+                              // We have text, use it
+                              hasRecognitionResult = true;
+                              grade(finalTranscript || interimTranscript);
+                          } else {
+                              // We have nothing
+                              lastResult.value = {
+                                  success: false,
+                                  accuracy: 0,
+                                  msg: '未听到声音',
+                                  icon: '😢'
+                              };
+                              isRevealed.value = false; // Ensure result overlay is visible (opaque)
+                          }
+                          isAnalyzing.value = false;
+                    }
+                }, 1500);
+            }
+        }
+ 
+        function manualPass() {
+            lastResult.value = {
+                success: true,
+                accuracy: 100,
+                msg: '自测通过！',
+                icon: '🔥'
+            };
+            recordSuccess();
+        }
+ 
+        function speakStandard() {
+            if (!currentTestNode.value) return;
+            window.speechSynthesis.cancel();
+              
+            const utterance = new SpeechSynthesisUtterance(currentTestNode.value.content);
+            utterance.lang = 'zh-CN';
+            utterance.rate = 1.2;
+            window.speechSynthesis.speak(utterance);
+        }
+ 
+        async function grade(userSpeech) {
+            // FIX: Guard clause to prevent crash if modal is closed during analysis
+            if (!currentTestNode.value) return;
+
+            // Get content text directly (already cleaned from tags)
+            const target = currentTestNode.value.content; 
+             
+            // 1. 智能清洗
+            const cleanTarget = TextNormalizer.normalize(target);
+            const cleanUser = TextNormalizer.normalize(userSpeech);
+             
+            // 2. 语义打分 (异步)
+            let semanticScore = 0;
+            if (SemanticScorer.extractor) {
+                semanticScore = await SemanticScorer.getScore(cleanTarget, cleanUser);
+                // 归一化到 0-100，通常 >0.85 算很好
+                semanticScore = Math.max(0, Math.floor(semanticScore * 100));
+            }
+ 
+            // 3. 文本比对 (diff-match-patch) - Visual Feedback Only
+            // FIX: Safe spread for lastResult.value
+            lastResult.value = { ...(lastResult.value || {}), userText: userSpeech };
+ 
+            let accuracy = 0;
+            let diffHtml = '';
+
+            if (dmp) {
+                const diffs = dmp.diff_main(cleanTarget, cleanUser);
+                dmp.diff_cleanupSemantic(diffs);
+                  
+                let correctChars = 0;
+                diffs.forEach(part => {
+                    const type = part[0];
+                    const text = part[1];
+                    if (type === 0) { // Equal
+                        correctChars += text.length;
+                        diffHtml += `<span class="diff-equal">${text}</span>`;
+                    } else if (type === -1) { // Delete (Missed)
+                        diffHtml += `<span class="diff-del">${text}</span>`;
+                    } else if (type === 1) { // Insert (Extra)
+                        diffHtml += `<span class="diff-ins">${text}</span>`;
+                    }
+                });
+                  
+                if (cleanTarget.length > 0) {
+                    accuracy = Math.floor((correctChars / cleanTarget.length) * 100);
+                }
+            } else {
+                // Fallback to Levenshtein
+                if (cleanTarget.length > 0) {
+                    const distance = levenshtein(cleanTarget, cleanUser);
+                    const maxLen = Math.max(cleanTarget.length, cleanUser.length);
+                    if (maxLen > 0) {
+                        accuracy = Math.max(0, Math.floor(((maxLen - distance) / maxLen) * 100));
+                    }
+                }
+                diffHtml = `<div>系统库加载失败。<br>原文：${cleanTarget}<br>识别：${cleanUser}</div>`;
+            }
+ 
+            // Update: Pure Semantic Grading
+            // Use semantic score as primary driver. 80% similarity threshold.
+            // Accuracy is still calculated for visual diff but not used for pass/fail unless semantic fails completely
+            const success = semanticScore >= 80; 
+ 
+            lastResult.value = {
+                success,
+                accuracy, // Keep for debug/reference
+                semanticScore,
+                msg: success ? '挑战成功！' : '还需要再练练',
+                icon: success ? '🔥' : '😢',
+                userText: userSpeech,
+                diffHtml: diffHtml 
+            };
+ 
+            // FIX: Force revealed state to false so the overlay is opaque (visible) and content is blurred
+            isRevealed.value = false; 
+              
+            if (success) {
+                recordSuccess();
+            }
+        }
+ 
+        function recordSuccess() {
+            const id = currentTestNode.value.id;
+              
+            // FIX: Update reactive state immediately
+            progressData[id] = (progressData[id] || 0) + 1;
+              
+            // Persist to storage
+            const key = `mz_progress_${currentUser.value}`;
+            localStorage.setItem(key, JSON.stringify(progressData));
+              
+            updateStats();
+        }
+ 
+        function generateBackup() {
+            const key = `mz_progress_${currentUser.value}`;
+            const data = localStorage.getItem(key) || '{}';
+            backupData.value = btoa(unescape(encodeURIComponent(JSON.stringify({
+                user: currentUser.value,
+                data: JSON.parse(data),
+                date: new Date().toISOString()
+            }))));
+        }
+ 
+        function restoreBackup() {
+            try {
+                const jsonStr = decodeURIComponent(escape(atob(backupData.value.trim())));
+                const payload = JSON.parse(jsonStr);
+                if (payload.user !== currentUser.value) {
+                    if(!confirm(`该备份属于用户 ${payload.user}，是否覆盖当前用户 ${currentUser.value} 的进度？`)) return;
+                }
+                const key = `mz_progress_${currentUser.value}`;
+                localStorage.setItem(key, JSON.stringify(payload.data));
+                updateStats();
+                alert('恢复成功！');
+                showBackup.value = false;
+            } catch (e) {
+                alert('备份数据无效或损坏。');
+            }
+        }
+ 
+        const handleForceRefresh = () => {
+            if(confirm('确定要强制刷新页面吗？这将重新加载应用。')) {
+                window.location.reload();
+            }
+        };
+ 
+        const handleClearCache = () => {
+            if(confirm('确定要清除所有缓存数据吗？这将重置您的登录状态、进度和本地设置。\n(注意：这通常用于修复应用异常)')) {
+                localStorage.clear();
+                window.location.reload();
+            }
+        };
+ 
+        const handleReRequestPermission = async () => {
+            if (isWeChat) {
+                showWeChatGuide.value = true;
+                return;
+            }
+            systemErrors.permission = null; 
+            const granted = await requestMicPermission();
+            if(granted) {
+                alert('麦克风权限已成功获取！');
+            } else {
+                alert('权限请求被拒绝或失败，请检查浏览器设置。');
+            }
+        };
+ 
+        const handleCopyLink = () => {
+            const url = window.location.href;
+            const tempInput = document.createElement("input");
+            tempInput.value = url;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand("copy");
+            document.body.removeChild(tempInput);
+            alert("链接已复制！\n请打开手机浏览器（Safari或Chrome）粘贴访问。");
+        };
+ 
+        const toggleTextMode = () => {
+            isTextMode.value = !isTextMode.value;
+            localStorage.setItem('mz_text_mode', isTextMode.value);
+        };
+          
+        function toggleTheme() {
+            isDarkMode.value = !isDarkMode.value;
+            localStorage.setItem('mz_theme', isDarkMode.value ? 'dark' : 'light');
+        }
+ 
+        // --- Enhanced Parsing Logic for Structured Data ---
+        function parseNodeContent(text) {
+            // Split by specific tags 【...】
+            // Matches: 【Tag】Content
+            const regex = /【(.*?)】([\s\S]*?)(?=【|$)/g;
+            const parts = [];
+            let match;
+            let lastIndex = 0;
+
+            while ((match = regex.exec(text)) !== null) {
+                // Check if there was text before the first tag
+                if (match.index > lastIndex) {
+                    const preText = text.substring(lastIndex, match.index).trim();
+                    if(preText) parts.push({ type: 'context', text: preText });
+                }
+
+                const tag = match[1].trim();
+                const content = match[2].trim();
+                let type = 'context';
+
+                if (tag.includes('动作')) type = 'action';
+                else if (tag.includes('必背话术')) type = 'testable';
+                else if (tag.includes('教学解析')) type = 'analysis';
+                else if (tag.includes('情境') || tag.includes('分支')) type = 'branch';
+
+                parts.push({ type, text: content });
+                lastIndex = regex.lastIndex;
+            }
+
+            // Append remaining text
+            if (lastIndex < text.length) {
+                const postText = text.substring(lastIndex).trim();
+                if(postText) parts.push({ type: 'context', text: postText });
+            }
+
+            // Fallback for plain text
+            if (parts.length === 0 && text.trim()) {
+                parts.push({ type: 'context', text: text });
+            }
+
+            return parts;
+        }
+
+        function processRawData() {
+            let text = RAW_MARKDOWN;
+            const lines = text.split('\n');
+            const root = [];
+            const stack = [{ level: 0, children: root }];
+            let testableCount = 0;
+            const counters = { 1: 0, 2: 0, 3: 0, 4: 0 };
+            const chineseNums = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+ 
+            let currentContainerNode = null;
+
+            lines.forEach((line, index) => {
+                let content = line.trim();
+                if (!content) return;
+                  
+                const match = line.match(/^(#+)\s(.*)/);
+                  
+                // If it's a Header
+                if (match) {
+                    let level = match[1].length;
+                    let cleanContent = match[2].trim();
+                      
+                    counters[level]++;
+                    for (let l = level + 1; l <= 4; l++) counters[l] = 0;
+ 
+                    let numbering = '';
+                    if (level === 1) numbering = `${chineseNums[counters[1]]}、`;
+                    else if (level === 2) numbering = `${String(counters[2]).padStart(2, '0')}`;
+                    else if (level === 3) numbering = `${counters[3]}.`;
+                    else if (level === 4) numbering = `(${counters[4]})`;
+ 
+                    const newNode = {
+                        id: `node_${index}`,
+                        content: cleanContent,
+                        numbering: numbering,
+                        type: 'header',
+                        children: [],
+                        level: level
+                    };
+                      
+                    while (stack.length > level) stack.pop();
+                    stack[stack.length - 1].children.push(newNode);
+                    stack.push({ level: level, children: newNode.children });
+                      
+                    // Reset current container when entering new section
+                    currentContainerNode = null; 
+                } 
+                // If it's content
+                else {
+                    const parsedParts = parseNodeContent(content);
+                    const parent = stack[stack.length - 1];
+
+                    parsedParts.forEach(part => {
+                        // Create a new container node if:
+                        // 1. No current container
+                        // 2. It's a 'testable' part (Scripts get their own card for grading)
+                        // 3. It's a 'branch' part (Start of a new flow)
+                        // 4. Previous part was 'testable' (Break flow)
+                        
+                        const isTestable = part.type === 'testable';
+                        const isBranch = part.type === 'branch';
+                        
+                        // Decide if we should merge into previous node
+                        let shouldMerge = false;
+                        if (currentContainerNode && !isTestable && !isBranch && currentContainerNode.type !== 'testable') {
+                            shouldMerge = true;
+                        }
+
+                        if (shouldMerge) {
+                            currentContainerNode.parsedContent.push(part);
+                            // Append text for search/display fallback
+                            currentContainerNode.content += '\n' + part.text;
+                        } else {
+                            // Create new node
+                            const newNode = {
+                                id: `node_${index}_${Math.random().toString(36).substr(2, 5)}`,
+                                content: part.text, // Primary text for testable
+                                type: isTestable ? 'testable' : 'context',
+                                children: [],
+                                parsedContent: [part] // Store structured data
+                            };
+                            
+                            parent.children.push(newNode);
+                            currentContainerNode = newNode;
+                            
+                            if (isTestable) testableCount++;
+                        }
+                    });
+                }
+            });
+ 
+            parsedData.value = root;
+            totalTestableItems.value = testableCount;
+        }
+        
+        function getAdaptiveTextClass(length) {
+            if (length < 20) return 'text-2xl';
+            if (length < 60) return 'text-xl';
+            if (length < 120) return 'text-lg';
+            return 'text-base';
+        }
+ 
+        const handleDiagnostic = () => {
+            const info = `UserAgent: ${navigator.userAgent}\nHTTPS: ${window.isSecureContext ? '是' : '否'}\n在线状态: ${navigator.onLine ? '在线' : '离线'}\n语音API: ${('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) ? '支持' : '不支持'}\n屏幕尺寸: ${window.innerWidth}x${window.innerHeight}`;
+            alert("设备诊断信息:\n\n" + info);
+        };
+ 
+        onMounted(() => {
+            // Moved to bottom to ensure functions are defined
+            const storedTheme = localStorage.getItem('mz_theme');
+            if (storedTheme) {
+                isDarkMode.value = storedTheme === 'dark';
+            }
+            const storedAccounts = localStorage.getItem('mz_valid_accounts');
+            if (storedAccounts) {
+                validAccounts.value = JSON.parse(storedAccounts);
+            } else {
+                generateValidAccounts();
+            }
+              
+            loadAdminRoster();
+            checkBrowser();
+            checkNetwork();
+            window.addEventListener('online', checkNetwork);
+            window.addEventListener('offline', checkNetwork);
+            checkPermissionStatus();
+ 
+            if (currentUser.value) {
+                 checkLoginValidity();
+                 loadProgress();
+                 initRecognitionSingleton();
+                 
+                 // Silent Load AI immediately after mounted if logged in
+                 SemanticScorer.init().then(() => {
+                    aiStatus.value = 'ready';
+                    // Update NLP progress for UI
+                    const nlpInterval = setInterval(() => {
+                        nlpLoadProgress.value += 10;
+                        if(nlpLoadProgress.value >= 100) clearInterval(nlpInterval);
+                    }, 50);
+                }).catch(() => {
+                    aiStatus.value = 'error';
+                });
+            }
+ 
+            processRawData();
+            updateStats();
+        });
+ 
+        return {
+            parsedData, currentUser, inputVipCode, loginError, login, logout,
+            currentTestNode, openTestModal, closeTestModal, isRevealed, toggleReveal, resetTestState,
+            isRecording, toggleRecording, startRecording, stopRecording, cancelRecording, lastResult, speakStandard, getPassCount,
+            totalMastered, totalTestableItems, progressPercentage,
+            showBackup, backupData, generateBackup, restoreBackup, isDarkMode, toggleTheme, NodeItem,
+            showAdminPanel, openAdminAuth, copyAllCodes, allValidCodes, resetCodeStatus, resetTargetCode, daysRemaining, handleAdminTap, adminTapCount,
+            formatContextText, hasSystemErrors, activeSystemError, systemErrors, isWeChat, showWeChatGuide,
+            showSettings, handleForceRefresh, handleClearCache, handleReRequestPermission, handleCopyLink, toggleTextMode, isTextMode, handleDiagnostic, manualPass, isAnalyzing,
+            filterMode, filteredData,
+            adminImportData, adminParseStudentData, adminRoster, removeStudent, getAdaptiveTextClass, isAiLoading, aiStatus, nlpLoadProgress, asrLoadProgress, showBrowserGuide, totalLoadProgress: computed(() => Math.floor((nlpLoadProgress.value + asrLoadProgress.value) / 2)),
+            hasAsrSupport, nlpStatusClass: computed(() => aiStatus.value === 'ready' ? 'ready' : (aiStatus.value === 'loading' ? 'loading' : 'error')),
+            asrStatusClass: computed(() => hasAsrSupport.value ? 'ready' : 'error'),
+            browserName
+        };
+    }
+}).mount('#app');
+</script>
+</body>
+</html>
